@@ -1,0 +1,12 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+books/
+fonts/
+music/
+.devin/
+*.import
+*.uid
+# Downloaded plugin binaries/models (see README for restore links)
+plugins/godot_kokoro/bin/
+plugins/godot_kokoro/models/

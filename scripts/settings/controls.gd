@@ -1,0 +1,121 @@
+extends VBoxContainer
+
+const NAMES := {
+	"left": "Turn left", "right": "Turn right", "next": "Next passage",
+	"next_alt": "Next (alternate)", "back": "Previous passage", "hide": "Hide interface",
+	"auto": "Autoplay", "voice": "Voice", "replay": "Replay",
+	"chapters": "Chapters", "saves": "Saves", "settings": "Settings", "library": "Library",
+}
+
+var options: Settings
+var helpers: Helpers
+var buttons: Dictionary[String, Button] = {}
+var waiting := ""
+var taps: OptionButton
+var swap := ConfirmationDialog.new()
+var conflict := ""
+var tap_hint: Label
+
+func build(owner_settings: Settings, controller: Helpers) -> void:
+	options = owner_settings
+	helpers = controller
+	add_theme_constant_override("separation", 8)
+	set_process_input(false)
+	var header := Helpers._row(self)
+	Helpers._label(header, "Click or tap")
+	var reset := Helpers._button(header, "Reset controls", _reset)
+	reset.add_theme_font_size_override("font_size", 16)
+	taps = Helpers._picker(self)
+	for mode in Settings.TAP_MODES:
+		taps.add_item(mode)
+	taps.select(options.tap_mode)
+	taps.item_selected.connect(func(index: int):
+		options.tap_mode = index
+		_update_hint()
+		options._save_preferences(helpers)
+	)
+	tap_hint = Helpers._label(self, "", 16)
+	_update_hint()
+	add_child(HSeparator.new())
+	Helpers._label(self, "Keyboard", 22)
+	Helpers._label(self, "Select a key, then press its replacement. Left and right reverse in vertical NVL.", 16)
+	for action in NAMES:
+		var row := Helpers._row(self)
+		Helpers._label(row, NAMES[action], 18)
+		var button := Helpers._button(row, "", _listen.bind(action))
+		button.custom_minimum_size.x = 124
+		button.clip_text = true
+		button.add_theme_font_size_override("font_size", 17)
+		buttons[action] = button
+	swap.title = "Key already assigned"
+	swap.ok_button_text = "Swap"
+	swap.confirmed.connect(_swap_keys)
+	swap.canceled.connect(_stop)
+	add_child(swap)
+	_stop()
+
+func _update_hint() -> void:
+	if options.tap_mode == Settings.TapMode.ADVANCE:
+		tap_hint.text = "Tap anywhere to advance. Use the Back button to go back."
+	else:
+		tap_hint.text = "The back zone covers 20% of the page. ADV dialogue always advances."
+
+func _stop() -> void:
+	set_process_input(false)
+	waiting = ""
+	conflict = ""
+	for action in buttons:
+		var key := OS.get_keycode_string(options.shortcuts[action])
+		buttons[action].text = key
+		buttons[action].tooltip_text = key
+		buttons[action].accessibility_name = NAMES[action] + ": " + key
+
+func _listen(action: String) -> void:
+	var cancel := waiting == action
+	_stop()
+	if cancel:
+		return
+	waiting = action
+	buttons[action].text = "Press key..."
+	buttons[action].tooltip_text = "Press a key or click to cancel"
+	set_process_input(true)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
+		if not buttons[waiting].get_global_rect().has_point(event.position):
+			_stop()
+		return
+	if not event is InputEventKey:
+		return
+	get_viewport().set_input_as_handled()
+	if not event.pressed or event.echo or event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
+		return
+	var code: Key = event.keycode
+	if code in [KEY_NONE, KEY_UNKNOWN, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
+		return
+	if code == KEY_KP_ENTER:
+		code = KEY_ENTER
+	var other: Variant = options.shortcuts.find_key(code)
+	if other != null and other != waiting:
+		set_process_input(false)
+		conflict = other
+		swap.dialog_text = "Swap keys for %s\nand %s?" % [NAMES[waiting], NAMES[conflict]]
+		swap.popup_centered()
+		return
+	options.shortcuts[waiting] = code
+	options._save_preferences(helpers)
+	_stop()
+
+func _swap_keys() -> void:
+	var previous: int = options.shortcuts[waiting]
+	options.shortcuts[waiting] = options.shortcuts[conflict]
+	options.shortcuts[conflict] = previous
+	options._save_preferences(helpers)
+	_stop()
+
+func _reset() -> void:
+	options.reset_controls()
+	taps.select(options.tap_mode)
+	_update_hint()
+	options._save_preferences(helpers)
+	_stop()

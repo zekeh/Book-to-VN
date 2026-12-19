@@ -1,0 +1,23 @@
+[gd_scene format=3 uid="uid://b7wlure5pd2wh"]
+
+[ext_resource type="Script" uid="uid://bwcevhyxf31j2" path="res://scripts/main.gd" id="1"]
+[ext_resource type="Script" uid="uid://tih60s8u2fiu" path="res://scripts/background.gd" id="2"]
+
+[node name="BookToVN" type="Control" unique_id=769869678]
+layout_mode = 3
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+script = ExtResource("1")
+
+[node name="Background" type="Control" parent="." unique_id=1973121511]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+grow_horizontal = 2
+grow_vertical = 2
+mouse_filter = 2
+script = ExtResource("2")
