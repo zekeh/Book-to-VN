@@ -7,6 +7,12 @@ scan a `books/` folder beside the executable.
 Select its title, or choose Import EPUB / SRT and then select a book in the library.
 The Godot Output panel logs the selected path (filename on Web) and passage count.
 
+![Library](<screenshots/Library.png>)
+
+![ADV mode reading an English EPUB](<screenshots/English book - epub.png>)
+
+![Vertical NVL reading a Japanese SRT + M4B book](<screenshots/Japanese book - m4b + srt.png>)
+
 - In ADV, tap anywhere in the dialogue to advance. Outside the dialogue
   and in horizontal NVL, the leftmost 20% goes back. In vertical NVL, the
   rightmost 20% goes back. The rest advances. Arrow keys follow reading direction.
