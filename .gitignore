@@ -7,6 +7,5 @@ music/
 .devin/
 *.import
 *.uid
-# Downloaded plugin binaries/models (see README for restore links)
-plugins/godot_kokoro/bin/
-plugins/godot_kokoro/models/
+# Downloaded plugins (see README for install links)
+plugins/

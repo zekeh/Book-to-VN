@@ -83,7 +83,8 @@ the local Windows Japanese phonetic analyzer through Windows PowerShell
 to convert kanji to readings before synthesis. Readings of names and
 ambiguous words may vary. This does not change the book or clipboard text.
 
-This integration uses the Windows DLLs from
+`plugins/` is not part of this repository and must be installed before
+Kokoro voices can be used. This integration uses the Windows DLLs from
 [godot-kokoro v1.1.0](https://github.com/PhilNikitin/godot-kokoro/releases/tag/v1.1.0)
 in `plugins/godot_kokoro/bin/` and the Sherpa-ONNX
 [Kokoro multi-language v1.0 model](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2)
