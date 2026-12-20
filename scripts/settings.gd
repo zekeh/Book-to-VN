@@ -265,8 +265,8 @@ func apply_font(label: Label) -> void:
 func _save_preferences() -> void:
 	Preferences.save(self)
 
-func _settings(helpers: Helpers, return_to: Callable) -> void:
-	helpers._clear()
+func _settings(return_to: Callable) -> void:
+	Main.reader._clear()
 	var menu := Menu.new()
-	helpers.page.add_child(menu)
-	menu.build(self, helpers, return_to)
+	Main.page.add_child(menu)
+	menu.build(self, return_to)

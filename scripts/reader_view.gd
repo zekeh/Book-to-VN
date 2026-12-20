@@ -3,7 +3,6 @@ extends Constants
 const RubyOverlay = preload("ruby_overlay.gd")
 
 var reader: Reader
-var helpers: Helpers
 var first_new_character := 0
 var vertical_page: VerticalPage
 var illustration: AnimatedView
@@ -27,7 +26,6 @@ var passage_separator := "\n"
 
 func _init(controller: Reader) -> void:
 	reader = controller
-	helpers = controller.helpers
 
 func show_chapter_intro(chapter: int) -> Control:
 	var cover := Button.new()
@@ -37,7 +35,7 @@ func show_chapter_intro(chapter: int) -> Control:
 	veil.bg_color = Color("10192ccd")
 	for state in ["normal", "hover", "pressed"]:
 		cover.add_theme_stylebox_override(state, veil)
-	helpers.get_parent().add_child(cover)
+	Main.instance.add_child(cover)
 	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var caption := reader.chapter_titles[chapter]
 	if caption.is_empty():
@@ -76,7 +74,7 @@ func vertical_active() -> bool:
 		and (reader.vertical_supported or settings.force_vertical)
 
 func build(allow_intro := false) -> void:
-	helpers._clear()
+	Main.reader._clear()
 	previous_pages.clear()
 	passage_separator = "\n" if settings.passage_spacing == "newline" else " "
 	if vertical_active():
@@ -87,7 +85,7 @@ func build(allow_intro := false) -> void:
 	if reader.image_index < 0:
 		reader.position_index = mini(reader.position_index, reader.passages.size() - 1)
 	reader.reading = true
-	var page := helpers.page
+	var page := Main.page
 	_build_header(page)
 	var content: BoxContainer = page
 	if settings.nvl_mode:
@@ -99,7 +97,7 @@ func build(allow_intro := false) -> void:
 
 func _build_header(page: BoxContainer) -> void:
 	var top := Helpers._row(page)
-	Helpers._button(top, "Library", helpers.library._library)
+	Helpers._button(top, "Library", Main.library._library)
 	var counter := Control.new()
 	counter.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	top.add_child(counter)
@@ -113,7 +111,7 @@ func _build_header(page: BoxContainer) -> void:
 	if not reader.chapter_titles.is_empty():
 		Helpers._button(top, "Chapters", reader._chapters)
 	Helpers._button(top, "Saves", reader._slots)
-	Helpers._button(top, "Settings", settings._settings.bind(helpers, reader._resume_book))
+	Helpers._button(top, "Settings", settings._settings.bind(reader._resume_book))
 	if not reader.chapter_titles.is_empty():
 		top.resized.connect(_size_header.bind(top))
 		_size_header(top)
@@ -275,7 +273,7 @@ func previous_position() -> int:
 	var last := reader.skip_contents(group_start - 1, true)
 	if settings.fill_enabled():
 		back_limit = last + 1
-		if page_size == helpers.page.size and previous_pages.has(group_start):
+		if page_size == Main.page.size and previous_pages.has(group_start):
 			return previous_pages[group_start]
 		return _fit_limit(last, _section_start(last) - 1, -1) + 1
 	return _group_start(last)
@@ -283,9 +281,9 @@ func previous_position() -> int:
 func next_position() -> int:
 	var next := reader.skip_contents(group_end)
 	if settings.fill_enabled():
-		if page_size != helpers.page.size:
+		if page_size != Main.page.size:
 			previous_pages.clear()
-			page_size = helpers.page.size
+			page_size = Main.page.size
 		previous_pages[next] = group_start
 		back_limit = -1
 	return next
@@ -598,7 +596,7 @@ static func _size_footer(bottom: HBoxContainer) -> void:
 		child.add_theme_font_size_override("font_size", 14 if compact else 18)
 
 func _size_header(top: HBoxContainer) -> void:
-	var pixels := 13 if helpers.page.size.x < 420 else (18 if helpers.page.size.x < 540 else FONT_SIZE)
+	var pixels := 13 if Main.page.size.x < 420 else (18 if Main.page.size.x < 540 else FONT_SIZE)
 	top.add_theme_constant_override("separation", 3 if pixels == 13 else 8)
 	for child in top.get_children():
 		if child is Button:

@@ -1,18 +1,8 @@
 class_name Helpers
-extends Node
+extends RefCounted
 
 const INK := Constants.INK
 const CREAM := Constants.CREAM
-
-var page: VBoxContainer
-var library: Library
-var reader: Reader
-
-func _init(container: VBoxContainer) -> void:
-	page = container
-	library = Library.new(self)
-	reader = Reader.new(self)
-	add_child(reader)
 
 static var _dialogs := 0
 
@@ -31,12 +21,6 @@ static func _message(text: String) -> void:
 	notice.confirmed.connect(_dialog_closed.bind(notice))
 	notice.canceled.connect(_dialog_closed.bind(notice))
 	notice.popup_centered.call_deferred()
-
-func _clear() -> void:
-	reader.leave_page()
-	for child in page.get_children():
-		page.remove_child(child)
-		child.queue_free()
 
 static func _row(parent: Control) -> HBoxContainer:
 	var row := HBoxContainer.new()

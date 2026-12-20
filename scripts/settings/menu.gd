@@ -9,7 +9,6 @@ const Controls = preload("controls.gd")
 const CATEGORIES := ["Reading", "Appearance", "Display", "Playback", "Controls"]
 
 var options: Settings
-var helpers: Helpers
 var sidebar := VBoxContainer.new()
 var compact_menu: OptionButton
 var content := VBoxContainer.new()
@@ -17,9 +16,8 @@ var heading: Label
 var title: Label
 var reset: Button
 
-func build(owner_settings: Settings, controller: Helpers, return_to: Callable) -> void:
+func build(owner_settings: Settings, return_to: Callable) -> void:
 	options = owner_settings
-	helpers = controller
 	size_flags_vertical = SIZE_EXPAND_FILL
 	var surface := Helpers._style(Color("101c32ee"))
 	surface.set_content_margin_all(14)
@@ -91,7 +89,7 @@ func _select(index: int) -> void:
 	title.visible = sidebar.visible
 	match CATEGORIES[index]:
 		"Reading":
-			Reading.build(options, list, helpers)
+			Reading.build(options, list)
 		"Appearance":
 			Appearance.build(options, list)
 		"Display":

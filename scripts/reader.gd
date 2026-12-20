@@ -4,7 +4,6 @@ extends Node
 const View = preload("reader_view.gd")
 const BACK_TAP_FRACTION := Constants.BACK_TAP_FRACTION
 
-var helpers: Helpers
 var view: View
 var book_id := ""
 var state := ConfigFile.new()
@@ -45,8 +44,7 @@ var next: Button
 var scroll: ScrollContainer
 var tap_start := Vector2.ZERO
 
-func _init(controller: Helpers) -> void:
-	helpers = controller
+func _init() -> void:
 	view = View.new(self)
 	add_child(scene_music)
 	scene_music.finished.connect(scene_music.play)
@@ -95,7 +93,7 @@ func toggle_background() -> void:
 	if not reading or chapter_intro:
 		return
 	background_only = not background_only
-	helpers.page.visible = not background_only
+	Main.page.visible = not background_only
 	auto_timer.paused = background_only
 	# Pause both active audio and the decoder's handoff to the next clip.
 	narration.pause_voice(background_only)
@@ -164,9 +162,9 @@ func _shortcut(action: String) -> void:
 		"saves":
 			_slots()
 		"settings":
-			settings._settings(helpers, _resume_book)
+			settings._settings(_resume_book)
 		"library":
-			helpers.library._library()
+			Main.library._library()
 
 func image_count(index: int) -> int:
 	if not image_pages.has(index):
@@ -214,7 +212,7 @@ func _turn_forward() -> bool:
 		position_index = 0
 		image_index = 0 if image_count(0) else -1
 		_save("resume")
-		helpers.library._library()
+		Main.library._library()
 		return false
 	if image_index >= 0:
 		image_index += 1
@@ -246,7 +244,7 @@ func _present_page(allow_intro: bool, continuous := false) -> void:
 			narration.cancel()
 			_apply_scene(config.lines.get(position_index, {}))
 			_save("resume")
-			helpers.page.hide()
+			Main.page.hide()
 			chapter_intro = view.show_chapter_intro(chapter)
 			return
 	_show_text(false, continuous)
@@ -256,7 +254,7 @@ func _remove_intro() -> void:
 		chapter_intro.hide()
 		chapter_intro.queue_free()
 		chapter_intro = null
-		helpers.page.show()
+		Main.page.show()
 
 func _finish_intro() -> void:
 	if chapter_intro:
@@ -276,7 +274,7 @@ func _tap(event: InputEvent, source: Control, forward_only := false) -> void:
 
 func _tap_direction() -> int:
 	# Use the whole reader, even when an illustration shares the text area.
-	var bounds := helpers.page.get_global_rect()
+	var bounds := Main.page.get_global_rect()
 	var from_edge := tap_start.x - bounds.position.x
 	var follow_direction: bool = settings.tap_mode == Settings.TapMode.DIRECTION
 	if settings.tap_mode == Settings.TapMode.RIGHT or (follow_direction and view.vertical_active()):
@@ -323,7 +321,7 @@ func open_book(id: String) -> void:
 	passages = book.passages
 	vertical_supported = _supports_vertical()
 	subtitles = book if is_srt else null
-	audio_path = helpers.library.audio_for(id, state) if is_srt else ""
+	audio_path = Main.library.audio_for(id, state) if is_srt else ""
 	if is_srt:
 		_load_srt()
 	else:
@@ -394,6 +392,12 @@ func _resume_book(allow_intro := false) -> void:
 	if voiced and not settings.nvl_mode:
 		index = state.get_value("book", "spoken_line", index)
 	_load_slot(index, "resume", allow_intro)
+
+func _clear() -> void:
+	leave_page()
+	for child in Main.page.get_children():
+		Main.page.remove_child(child)
+		child.queue_free()
 
 func leave_page() -> void:
 	if background_only:
@@ -566,11 +570,11 @@ func _save(slot: String) -> void:
 		Helpers._message("Could not save reading position.")
 
 func _chapters() -> void:
-	helpers._clear()
-	var header := Helpers._row(helpers.page)
+	_clear()
+	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Chapters", 30)
 	Helpers._button(header, "Return", view.build)
-	var list := Helpers._list(helpers.page)
+	var list := Helpers._list(Main.page)
 	var current := chapter_starts.bsearch(position_index, false) - 1
 	for i in chapter_starts.size():
 		var active := i == current and position_index < chapter_end
@@ -583,11 +587,11 @@ func _chapters() -> void:
 			(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
 
 func _slots() -> void:
-	helpers._clear()
-	var header := Helpers._row(helpers.page)
+	_clear()
+	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Saves", 30)
 	Helpers._button(header, "Return", view.build)
-	var list := Helpers._list(helpers.page)
+	var list := Helpers._list(Main.page)
 	for i in range(1, 4):
 		var slot := str(i)
 		var saved: int = state.get_value("saves", slot, -1)

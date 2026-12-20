@@ -1,6 +1,6 @@
 extends Constants
 
-static func build(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
+static func build(options: Settings, list: VBoxContainer) -> void:
 	var parts := _reading_style(options, list)
 	var style: OptionButton = parts[0]
 	var adv_row: HBoxContainer = parts[1]
@@ -9,7 +9,7 @@ static func build(options: Settings, list: VBoxContainer, helpers: Helpers) -> v
 	nvl_options.visible = options.nvl_mode
 	_steps_row(options, nvl_options)
 	var spacing_row := _passage_spacing(options, list)
-	var update_spacing := _vertical_rows(options, nvl_options, spacing_row, helpers)
+	var update_spacing := _vertical_rows(options, nvl_options, spacing_row)
 	style.item_selected.connect(func(index: int):
 		options.nvl_mode = index == 1
 		adv_row.visible = not options.nvl_mode
@@ -17,7 +17,7 @@ static func build(options: Settings, list: VBoxContainer, helpers: Helpers) -> v
 		update_spacing.call()
 		options._save_preferences()
 	)
-	_reader_toggles(options, list, helpers)
+	_reader_toggles(options, list)
 
 static func _reading_style(options: Settings, list: VBoxContainer) -> Array:
 	Helpers._label(list, "Reading style")
@@ -49,9 +49,9 @@ static func _steps_row(options: Settings, parent: Control) -> void:
 	)
 
 static func _vertical_rows(options: Settings, parent: Control, spacing_row: HBoxContainer,
-		helpers: Helpers) -> Callable:
+		) -> Callable:
 	var vertical_allowed := func() -> bool:
-		return options.force_vertical or helpers.reader.vertical_supported or not helpers.reader.reading
+		return options.force_vertical or Main.reader.vertical_supported or not Main.reader.reading
 	var vertical_ok := func() -> bool:
 		return options.vertical_text and vertical_allowed.call()
 	var vertical_toggle := Helpers._check_row(parent, "Vertical text (right to left)",
@@ -116,7 +116,7 @@ static func build_images(options: Settings, list: VBoxContainer) -> void:
 		options._save_preferences()
 	)
 
-static func _reader_toggles(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
+static func _reader_toggles(options: Settings, list: VBoxContainer) -> void:
 	Helpers._check_row(list, "Show book progress", options.show_progress, func(enabled: bool):
 		options.show_progress = enabled
 		options._save_preferences()
@@ -124,8 +124,8 @@ static func _reader_toggles(options: Settings, list: VBoxContainer, helpers: Hel
 	Helpers._check_row(list, "Furigana", options.show_furigana, func(enabled: bool):
 		options.show_furigana = enabled
 		options._save_preferences()
-		if helpers.reader.reading:
-			helpers.reader._show_text(true)
+		if Main.reader.reading:
+			Main.reader._show_text(true)
 	)
 	Helpers._check_row(list, "Copy text to clipboard", options.auto_copy, func(enabled: bool):
 		options.auto_copy = enabled

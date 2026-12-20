@@ -1,7 +1,6 @@
 class_name Library
 extends RefCounted
 
-var helpers: Helpers
 var picker := FileDialog.new()
 var confirm := ConfirmationDialog.new()
 var delete_target := ""
@@ -14,24 +13,23 @@ var config_target := ""
 var merge_config := false
 var web_config_callback: JavaScriptObject
 
-func _init(controller: Helpers) -> void:
-	helpers = controller
+func _init() -> void:
 	config_picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	config_picker.access = FileDialog.ACCESS_FILESYSTEM
 	config_picker.use_native_dialog = true
 	config_picker.add_filter("*.json", "Book configuration")
 	config_picker.file_selected.connect(_config_selected)
-	helpers.add_child(config_picker)
+	Main.instance.add_child(config_picker)
 
 func setup_import(on_file: Callable, on_web_file: Callable) -> void:
-	helpers.add_child(confirm)
+	Main.instance.add_child(confirm)
 	confirm.confirmed.connect(_remove_book)
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.use_native_dialog = true
 	picker.add_filter("*.epub,*.srt", "EPUB books and SRT subtitles")
 	picker.file_selected.connect(on_file)
-	helpers.add_child(picker)
+	Main.instance.add_child(picker)
 	if not OS.has_feature("web"):
 		var folder := ProjectSettings.globalize_path(settings.directories.books)
 		if DirAccess.dir_exists_absolute(folder):
@@ -40,13 +38,13 @@ func setup_import(on_file: Callable, on_web_file: Callable) -> void:
 		web_callback = JavaScriptBridge.create_callback(on_web_file)
 
 func _library() -> void:
-	helpers._clear()
-	helpers.reader.passages.clear()
-	var header := Helpers._row(helpers.page)
+	Main.reader._clear()
+	Main.reader.passages.clear()
+	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Library", 32)
-	Helpers._button(header, "Settings", settings._settings.bind(helpers, _library))
-	Helpers._button(helpers.page, "+ Import EPUB / SRT", _pick, true)
-	var list := Helpers._list(helpers.page)
+	Helpers._button(header, "Settings", settings._settings.bind(_library))
+	Helpers._button(Main.page, "+ Import EPUB / SRT", _pick, true)
+	var list := Helpers._list(Main.page)
 	var books := _book_entries()
 	for key in books.order:
 		_add_book_row(list, books.entries[key])
@@ -138,7 +136,7 @@ func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
 	var title: String = info.get_value("book", "title", id)
 	if ext == "srt":
 		title = ("[SRT] " if audio_for(id, info).is_empty() else "[SRT + M4B] ") + title
-	var open := Helpers._button(row, title, helpers.reader.open_book.bind(id))
+	var open := Helpers._button(row, title, Main.reader.open_book.bind(id))
 	open.clip_text = true
 	open.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -182,7 +180,7 @@ func _config_menu(id: String, attached: bool) -> void:
 		if not dialog.visible:
 			dialog.queue_free()
 	)
-	helpers.add_child(dialog)
+	Main.instance.add_child(dialog)
 	dialog.popup_centered()
 
 func _config_action(action: StringName, dialog: ConfirmationDialog) -> void:

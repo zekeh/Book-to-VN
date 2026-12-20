@@ -1,15 +1,21 @@
+class_name Main
 extends Control
 
 const FONT_SIZE := Constants.FONT_SIZE
 const DEFAULT_DIRS := Constants.DEFAULT_DIRS
 const IMPORT_HISTORY := Constants.IMPORT_HISTORY
 
-var page := VBoxContainer.new()
-var helpers := Helpers.new(page)
+static var page := VBoxContainer.new()
+static var library: Library
+static var reader: Reader
+static var instance: Main
 
 func _ready() -> void:
-	add_child(helpers)
-	helpers.reader.attach_background(self)
+	instance = self
+	library = Library.new()
+	reader = Reader.new()
+	add_child(reader)
+	reader.attach_background(self)
 
 	get_window().size_changed.connect(_scale_ui)
 	_scale_ui()
@@ -24,9 +30,9 @@ func _ready() -> void:
 
 	page.add_theme_constant_override("separation", 12)
 	margin.add_child(page)
-	helpers.library.setup_import(_import_path, _web_selected)
+	library.setup_import(_import_path, _web_selected)
 	_auto_import_books()
-	helpers.library._library()
+	library._library()
 
 func _auto_import_books() -> void:
 	var folders := PackedStringArray([settings.directories.books])
@@ -55,7 +61,7 @@ func _import_file(folder: String, filename: String, history: ConfigFile) -> bool
 		push_warning("Could not read %s" % path)
 		return false
 	if ext == "srt" and not SRT.matching_audio(path).is_empty():
-		helpers.library.subtitle_sources[id] = path
+		library.subtitle_sources[id] = path
 	# Remember successful imports even after the user deletes the library copy.
 	if history.has_section_key("books", id):
 		return false
@@ -71,7 +77,7 @@ func _drop_duplicate(path: String, id: String, ext: String, automatic: bool) -> 
 		return false
 	DirAccess.remove_absolute(path)
 	if not automatic:
-		helpers.reader.open_book(duplicate)
+		reader.open_book(duplicate)
 	return true
 
 static func _verify_book(path: String, id: String, book: Variant, ext: String) -> String:
@@ -125,12 +131,12 @@ func _existing_import(id: String, ext: String, filename: String, automatic: bool
 		source: String) -> bool:
 	var info := ConfigFile.new()
 	if ext == "srt" and not source.is_empty() and info.load("user://" + id + ".cfg") == OK:
-		helpers.library.subtitle_sources[id] = source
+		library.subtitle_sources[id] = source
 		info.set_value("book", "source", source)
 		if info.save("user://" + id + ".cfg") != OK:
 			return _import_error(filename, "Could not save subtitle location.", automatic)
 	if not automatic:
-		helpers.reader.open_book(id)
+		reader.open_book(id)
 	return true
 
 func _store_import(data: PackedByteArray, id: String, ext: String, filename: String,
@@ -155,7 +161,7 @@ func _store_import(data: PackedByteArray, id: String, ext: String, filename: Str
 	if not _save_details(id, path, meta):
 		return _import_error(filename, "Could not save book details.", automatic)
 	if not automatic:
-		helpers.library._library()
+		library._library()
 	return true
 
 static func _import_title(book: Variant, ext: String, filename: String) -> String:
@@ -168,7 +174,7 @@ func _save_details(id: String, path: String, meta: Dictionary) -> bool:
 	for key in meta:
 		info.set_value("book", key, meta[key])
 	if meta.get("source"):
-		helpers.library.subtitle_sources[id] = meta.source
+		library.subtitle_sources[id] = meta.source
 	if info.save("user://" + id + ".cfg") != OK:
 		DirAccess.remove_absolute(path)
 		return false
