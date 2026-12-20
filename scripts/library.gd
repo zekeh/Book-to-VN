@@ -53,12 +53,12 @@ func _library() -> void:
 	if not list.get_child_count():
 		Helpers._label(list, "Import an EPUB or SRT to begin reading.")
 
-func _book_entries() -> Dictionary:
+static func _book_entries() -> Dictionary:
 	var entries := {}
 	var order := PackedStringArray()
 	for file in DirAccess.get_files_at("user://"):
 		var ext := file.get_extension()
-		if ext not in ["epub", "srt"]:
+		if ext not in Constants.BOOK_TYPES:
 			continue
 		var id := file.get_basename()
 		var info := ConfigFile.new()
@@ -74,7 +74,7 @@ func _book_entries() -> Dictionary:
 			order.append(key)
 	return {"order": order, "entries": entries}
 
-func _entry_signature(id: String, ext: String, info: ConfigFile) -> String:
+static func _entry_signature(id: String, ext: String, info: ConfigFile) -> String:
 	var signature: String = info.get_value("book", "signature", "")
 	if signature.is_empty():
 		signature = _content_signature("user://" + id + "." + ext, ext)
@@ -106,7 +106,7 @@ static func _content_signature(path: String, ext: String) -> String:
 	archive.close()
 	return hash_ctx.finish().hex_encode()
 
-func _book_score(entry: Dictionary) -> int:
+static func _book_score(entry: Dictionary) -> int:
 	var info: ConfigFile = entry.info
 	var score := 0
 	if info.has_section("saves") and info.get_section_keys("saves").size() > 0:
@@ -119,7 +119,7 @@ func _book_score(entry: Dictionary) -> int:
 		score += 1
 	return score
 
-func _preferred_book(current: Dictionary, candidate: Dictionary) -> Dictionary:
+static func _preferred_book(current: Dictionary, candidate: Dictionary) -> Dictionary:
 	var current_score := _book_score(current)
 	var candidate_score := _book_score(candidate)
 	if candidate_score != current_score:
@@ -154,7 +154,7 @@ func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
 		row.add_child(toggle)
 	Helpers._button(row, "Delete", _ask_delete.bind(id, title, ext, entry.signature))
 
-func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> void:
+static func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> void:
 	var path := "user://" + id + ".cfg"
 	var info := ConfigFile.new()
 	if info.load(path) == OK:
@@ -250,7 +250,7 @@ func _attach_config(text: String, folder: String) -> void:
 	_report_problems(checker)
 	_library()
 
-func _report_problems(checker: BookConfig) -> void:
+static func _report_problems(checker: BookConfig) -> void:
 	if checker.problems.is_empty():
 		return
 	for p in checker.problems:
@@ -281,7 +281,7 @@ func _pick() -> void:
 func audio_for(id: String, info: ConfigFile) -> String:
 	return SRT.matching_audio(subtitle_sources.get(id, info.get_value("book", "source", "")))
 
-func _find_duplicate(id: String, ext: String, signature: String) -> String:
+static func _find_duplicate(id: String, ext: String, signature: String) -> String:
 	if signature.is_empty():
 		return ""
 	var best := {}
@@ -291,7 +291,7 @@ func _find_duplicate(id: String, ext: String, signature: String) -> String:
 			best = entry
 	return best.id if not best.is_empty() else ""
 
-func _matching_entry(file: String, id: String, ext: String, signature: String) -> Dictionary:
+static func _matching_entry(file: String, id: String, ext: String, signature: String) -> Dictionary:
 	if file.get_extension() != ext:
 		return {}
 	var other := file.get_basename()

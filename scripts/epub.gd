@@ -150,7 +150,7 @@ func _package_path() -> String:
 			return xml.get_named_attribute_value_safe("full-path")
 	return ""
 
-func _tag(xml: XMLParser) -> String:
+static func _tag(xml: XMLParser) -> String:
 	return xml.get_node_name().get_slice(":", xml.get_node_name().count(":")).to_lower()
 
 func _reading_order(package: String) -> PackedStringArray:
@@ -230,7 +230,7 @@ func _ncx_event(xml: XMLParser, state: Dictionary) -> bool:
 		state.href = ""
 	return false
 
-func _ncx_element(xml: XMLParser, state: Dictionary) -> void:
+static func _ncx_element(xml: XMLParser, state: Dictionary) -> void:
 	var tag := _tag(xml)
 	if tag == "navmap":
 		state.in_toc = true
@@ -263,7 +263,7 @@ func _nav_event(xml: XMLParser, state: Dictionary) -> bool:
 			state.href = ""
 	return false
 
-func _nav_element(xml: XMLParser, state: Dictionary) -> void:
+static func _nav_element(xml: XMLParser, state: Dictionary) -> void:
 	if _tag(xml) == "nav":
 		state.in_toc = "toc" in xml.get_named_attribute_value_safe("epub:type").split(" ")
 	elif state.in_toc and _tag(xml) == "a":
@@ -390,7 +390,7 @@ func _read_chapter(path: String) -> void:
 		_chapter_tag(tag, kind, path, xml, state)
 	_add_text(state.text)
 
-func _chapter_text(xml: XMLParser, state: Dictionary) -> void:
+static func _chapter_text(xml: XMLParser, state: Dictionary) -> void:
 	if not state.body or not state.skip.is_empty():
 		return
 	var data := xml.get_node_data()
@@ -412,7 +412,7 @@ func _ruby_tag(tag: String, kind: int, path: String, xml: XMLParser,
 		state.ruby_role = "base"
 	return true
 
-func _ruby_depth(kind: int, state: Dictionary) -> void:
+static func _ruby_depth(kind: int, state: Dictionary) -> void:
 	if kind == XMLParser.NODE_ELEMENT:
 		state.ruby_depth += 1
 		if state.ruby_depth == 1:
@@ -500,7 +500,7 @@ func _chapter_image(tag: String, path: String, xml: XMLParser, state: Dictionary
 			image_pages[index] = []
 		image_pages[index].append(image_path)
 
-func _split_text(text: String) -> PackedStringArray:
+static func _split_text(text: String) -> PackedStringArray:
 	var chunks := PackedStringArray()
 	if text.contains("。"):
 		while text.length() > JA_CHUNK:

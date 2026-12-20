@@ -58,7 +58,7 @@ func read_book(path: String) -> bool:
 		ends.append(end)
 	return not passages.is_empty()
 
-func _milliseconds(cue: RegExMatch, offset: int) -> int:
+static func _milliseconds(cue: RegExMatch, offset: int) -> int:
 	var seconds := int(cue.get_string(offset)) * 3600 + int(cue.get_string(offset + 1)) * 60
 	return (seconds + int(cue.get_string(offset + 2))) * 1000 + int(cue.get_string(offset + 3).rpad(3, "0"))
 

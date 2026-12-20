@@ -19,6 +19,9 @@ ABCDEFGHIJKLM
 abcdefghijklm
 1234567890"""
 const FONT_TYPES := ["ttf", "otf", "ttc", "woff", "woff2"]
+const IMAGE_TYPES := ["png", "jpg", "jpeg", "webp", "gif"]
+const AUDIO_TYPES := ["ogg", "mp3", "wav"]
+const BOOK_TYPES := ["epub", "srt"]
 const CONFIG_PATH := "user://settings.cfg"
 const MIN_SIZE := 14
 const MAX_SIZE := 48
@@ -31,3 +34,5 @@ const WINDOW_SIZES := [Vector2i(480, 800), Vector2i(800, 600), DEFAULT_WINDOW,
 const NVL_PAGE_SIZE := 6
 const BACK_TAP_FRACTION := 0.2
 const CHAPTER_INTRO_SECONDS := 2.0
+const MIN_Y_SIZE := 46
+const MIN_X_SIZE := 76

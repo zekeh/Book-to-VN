@@ -47,7 +47,7 @@ func _auto_import_books() -> void:
 
 func _import_file(folder: String, filename: String, history: ConfigFile) -> bool:
 	var ext := filename.get_extension().to_lower()
-	if ext not in ["epub", "srt"]:
+	if ext not in Constants.BOOK_TYPES:
 		return false
 	var path := folder.path_join(filename)
 	var id := FileAccess.get_sha256(path)
@@ -66,7 +66,7 @@ func _import_file(folder: String, filename: String, history: ConfigFile) -> bool
 
 func _drop_duplicate(path: String, id: String, ext: String, automatic: bool) -> bool:
 	var signature := Library._content_signature(path, ext)
-	var duplicate := helpers.library._find_duplicate(id, ext, signature)
+	var duplicate := Library._find_duplicate(id, ext, signature)
 	if duplicate.is_empty():
 		return false
 	DirAccess.remove_absolute(path)
@@ -74,7 +74,7 @@ func _drop_duplicate(path: String, id: String, ext: String, automatic: bool) -> 
 		helpers.reader.open_book(duplicate)
 	return true
 
-func _verify_book(path: String, id: String, book: Variant, ext: String) -> String:
+static func _verify_book(path: String, id: String, book: Variant, ext: String) -> String:
 	if FileAccess.get_sha256(path) == id and book.read_book(path):
 		return ""
 	if ext == "srt":
@@ -101,7 +101,7 @@ func _import_path(path: String, automatic := false) -> bool:
 		return _import_error(path.get_file(), "Could not open this file.", automatic)
 	return _import_bytes(file.get_buffer(file.get_length()), path.get_file(), automatic, path)
 
-func _import_error(filename: String, reason: String, automatic: bool) -> bool:
+static func _import_error(filename: String, reason: String, automatic: bool) -> bool:
 	if automatic:
 		push_warning("Skipped %s: %s" % [filename, reason])
 	else:
@@ -110,7 +110,7 @@ func _import_error(filename: String, reason: String, automatic: bool) -> bool:
 
 func _import_bytes(data: PackedByteArray, filename: String, automatic := false, source := "") -> bool:
 	var ext := filename.get_extension().to_lower()
-	if ext not in ["epub", "srt"] or data.is_empty():
+	if ext not in Constants.BOOK_TYPES or data.is_empty():
 		return _import_error(filename, "Choose a nonempty EPUB or SRT file.", automatic)
 	var hash_ctx := HashingContext.new()
 	hash_ctx.start(HashingContext.HASH_SHA256)

@@ -12,7 +12,7 @@ static func build_display(options: Settings, list: VBoxContainer) -> void:
 		options._save_preferences()
 	)
 
-	if options._can_resize_window():
+	if Settings._can_resize_window():
 		_window_options(options, list)
 
 static func build_audio(options: Settings, list: VBoxContainer) -> void:
@@ -44,7 +44,7 @@ static func build_audio(options: Settings, list: VBoxContainer) -> void:
 	)
 
 static func _speech_options(options: Settings, list: VBoxContainer) -> void:
-	var voices := options.speech_voices()
+	var voices := Settings.speech_voices()
 	var toggle := Helpers._check_row(list, "Text-to-speech", options.tts_enabled,
 			func(_enabled: bool): pass)
 	toggle.disabled = voices.is_empty() and not OS.has_feature("windows")

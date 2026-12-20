@@ -162,7 +162,7 @@ func reset_controls() -> void:
 	shortcuts = DEFAULT_KEYS.duplicate()
 	tap_mode = TapMode.DIRECTION
 
-func _can_resize_window() -> bool:
+static func _can_resize_window() -> bool:
 	return not OS.has_feature("web") and not OS.has_feature("mobile") and DisplayServer.get_name() != "headless"
 
 func _apply_window_size() -> void:
@@ -223,7 +223,7 @@ func load_reader_font(path: String) -> Font:
 	variation.fallbacks = [default_font]
 	return variation
 
-func speech_voices() -> Array:
+static func speech_voices() -> Array:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		return []
 	return DisplayServer.tts_get_voices()

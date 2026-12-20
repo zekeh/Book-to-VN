@@ -176,7 +176,7 @@ func _process(_delta: float) -> void:
 			and (playback == null or playback.get_frames_available() == capacity):
 		set_process(false)
 
-func _window_start(ms: int) -> int:
+static func _window_start(ms: int) -> int:
 	return ms - posmod(ms, WINDOW_MS)
 
 func _pcm_file(window_start: int) -> String:

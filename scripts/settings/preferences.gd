@@ -74,8 +74,8 @@ static func _scan_fonts(dir_path: String, result: PackedStringArray, depth: int)
 		_scan_fonts(dir_path.path_join(sub), result, depth + 1)
 
 static func _discover_assets(options: Settings) -> void:
-	options.backgrounds = _assets(options.directories.backgrounds, BookConfig.IMAGE_TYPES)
-	options.tracks = _assets(options.directories.music, BookConfig.AUDIO_TYPES)
+	options.backgrounds = _assets(options.directories.backgrounds, Constants.IMAGE_TYPES)
+	options.tracks = _assets(options.directories.music, Constants.AUDIO_TYPES)
 	for file in _assets(options.directories.fonts, FONT_TYPES):
 		options.fonts.append(options.directories.fonts.path_join(file))
 	for path in _system_fonts():
@@ -192,7 +192,7 @@ static func save(options: Settings) -> void:
 	options.preferences.set_value("controls", "tap_mode", options.tap_mode)
 	for action in options.shortcuts:
 		options.preferences.set_value("controls", action, options.shortcuts[action])
-	if options._can_resize_window():
+	if Settings._can_resize_window():
 		options.preferences.set_value("display", "window_size", options.window_size)
 	for key in _reader_values(options):
 		options.preferences.set_value("reader", key, _reader_values(options)[key])

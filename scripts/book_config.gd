@@ -1,8 +1,6 @@
 class_name BookConfig
 extends Constants
 
-const IMAGE_TYPES := ["png", "jpg", "jpeg", "webp", "gif"]
-const AUDIO_TYPES := ["ogg", "mp3", "wav"]
 const COLORS := ["text_color", "font_color", "textbox_color", "speaker_color", "chapter_color", "outline_color"]
 const NUMBER_RANGES := {
 	"font_size": [MIN_SIZE, MAX_SIZE],
@@ -204,8 +202,8 @@ func _apply_entries(entries: Variant, folder: String, count: int) -> void:
 		_apply_block(str(key), block, folder, count)
 
 func _apply_block(key: String, entry: Variant, folder: String, count: int) -> void:
-	var range := _range(key, count)
-	if range.is_empty():
+	var bounds := _parse_line_range(key, count)
+	if bounds.is_empty():
 		return
 	if not entry is Dictionary:
 		problems.append("Line %s must be an object." % key)
@@ -216,18 +214,19 @@ func _apply_block(key: String, entry: Variant, folder: String, count: int) -> vo
 		if _styled_field(field):
 			continue
 		if field == "furigana":
-			_apply_furigana_block(key, entry[field], range[0], range[1])
+			_apply_furigana_block(key, entry[field], bounds[0], bounds[1])
 			continue
 		_apply_field(key, field, entry[field], patch, folder)
 	if patch.is_empty():
 		return
 	has_voice = has_voice or patch.has("voice")
-	for index in range(range[0] - 1, range[1]):
+	for index in range(bounds[0] - 1, bounds[1]):
 		if not lines.has(index):
 			lines[index] = {}
 		lines[index].merge(patch, true)
 
-func _range(key: String, count: int) -> Array:
+# Parses a "line" key ("5" or "3-8") into a validated 1-based [first, last] pair.
+func _parse_line_range(key: String, count: int) -> Array:
 	var bounds := key.split("-")
 	var first := bounds[0].strip_edges()
 	var last := bounds[-1].strip_edges()

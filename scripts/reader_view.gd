@@ -294,7 +294,7 @@ func _refit(view: ScrollContainer) -> void:
 	if reader.reading and view == reader.scroll and reader.image_index < 0:
 		reader._show_text(true)
 
-func _style_label(label: Label, style: Dictionary) -> void:
+static func _style_label(label: Label, style: Dictionary) -> void:
 	label.add_theme_font_override("font", style.get("font", settings.reader_font))
 	label.add_theme_font_size_override("font_size", style.get("font_size", settings.font_size))
 	label.add_theme_color_override("font_color", style.get("text_color", settings.font_color))
@@ -591,7 +591,7 @@ func _scroll_to_passage(current, viewport) -> void:
 		if viewport.scroll_vertical != target:
 			viewport.scroll_vertical = target
 
-func _size_footer(bottom: HBoxContainer) -> void:
+static func _size_footer(bottom: HBoxContainer) -> void:
 	var compact := bottom.get_viewport_rect().size.x < 400
 	bottom.add_theme_constant_override("separation", 3 if compact else 8)
 	for child in bottom.get_children():

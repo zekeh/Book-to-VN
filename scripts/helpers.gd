@@ -3,8 +3,6 @@ extends Node
 
 const INK := Constants.INK
 const CREAM := Constants.CREAM
-const MIN_Y_SIZE := 46
-const MIN_X_SIZE := 76
 
 var page: VBoxContainer
 var library: Library
@@ -50,7 +48,7 @@ static func _check_row(parent: Control, text: String, pressed: bool, changed: Ca
 	var row := _row(parent)
 	_label(row, text)
 	var toggle := CheckButton.new()
-	toggle.custom_minimum_size.y = MIN_Y_SIZE
+	toggle.custom_minimum_size.y = Constants.MIN_Y_SIZE
 	toggle.button_pressed = pressed
 	toggle.toggled.connect(changed)
 	row.add_child(toggle)
@@ -59,7 +57,7 @@ static func _check_row(parent: Control, text: String, pressed: bool, changed: Ca
 static func _picker(parent: Control, width := 0) -> OptionButton:
 	var picker := OptionButton.new()
 	picker.theme = settings.button_theme
-	picker.custom_minimum_size.y = MIN_Y_SIZE
+	picker.custom_minimum_size.y = Constants.MIN_Y_SIZE
 	picker.fit_to_longest_item = false
 	picker.clip_text = true
 	if width:
@@ -70,7 +68,7 @@ static func _picker(parent: Control, width := 0) -> OptionButton:
 static func _button(parent: Control, text: String, action: Callable, accent := false) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size.y = MIN_Y_SIZE
+	button.custom_minimum_size.y = Constants.MIN_Y_SIZE
 	button.theme = settings.button_theme
 	if accent:
 		button.add_theme_stylebox_override("normal", _style(INK))

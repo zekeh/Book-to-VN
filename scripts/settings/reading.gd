@@ -99,7 +99,7 @@ static func build_autoplay(options: Settings, list: VBoxContainer) -> void:
 	speed.max_value = MAX_READING_SPEED
 	speed.custom_arrow_step = 1000
 	speed.value = options.characters_per_hour
-	speed.custom_minimum_size.y = Helpers.MIN_Y_SIZE
+	speed.custom_minimum_size.y = Constants.MIN_Y_SIZE
 	speed.value_changed.connect(func(value: float):
 		options.characters_per_hour = int(value)
 		options._save_preferences()

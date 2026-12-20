@@ -56,7 +56,7 @@ static func _swatch(parent: Control, color: Color) -> ColorPickerButton:
 	var swatch := ColorPickerButton.new()
 	swatch.edit_alpha = false
 	swatch.color = color
-	swatch.custom_minimum_size = Vector2(Helpers.MIN_X_SIZE, Helpers.MIN_Y_SIZE)
+	swatch.custom_minimum_size = Vector2(Constants.MIN_X_SIZE, Constants.MIN_Y_SIZE)
 	parent.add_child(swatch)
 	return swatch
 
@@ -66,7 +66,7 @@ static func _textbox_row(options: Settings, list: VBoxContainer) -> void:
 	var textbox_picker := ColorPickerButton.new()
 	textbox_picker.edit_alpha = true
 	textbox_picker.color = options.textbox_style.bg_color
-	textbox_picker.custom_minimum_size = Vector2(Helpers.MIN_X_SIZE, Helpers.MIN_Y_SIZE)
+	textbox_picker.custom_minimum_size = Vector2(Constants.MIN_X_SIZE, Constants.MIN_Y_SIZE)
 	textbox_picker.color_changed.connect(options._set_textbox_color)
 	textbox_picker.popup_closed.connect(options._save_preferences)
 	textbox_row.add_child(textbox_picker)
