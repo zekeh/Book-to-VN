@@ -70,7 +70,7 @@ func _fit_limit(first: int, limit: int, direction: int) -> int:
 	if area.x <= 0 or area.y <= 0:
 		return first + direction
 
-	var fit := {"width": 0, "text": "", "ruby": false,
+	var fit := {"columns": 0, "text": "", "ruby": false,
 		"area": area, "style": style, "direction": direction}
 	for i in range(first, limit, direction):
 		# Never skip over an image or combine its page with the preceding text.
@@ -91,8 +91,8 @@ func _fits(i: int, fit: Dictionary) -> bool:
 	if vertical_page:
 		var breaks := vertical_page.column_breaks(passage, fit.area.y)
 		# The text server returns a start/end pair for each column.
-		fit.width += (breaks.size() >> 1) * vertical_page.column_width
-		return fit.width <= fit.area.x
+		fit.columns += breaks.size() >> 1
+		return fit.columns * vertical_page.width_per_column(fit.ruby) <= fit.area.x
 	fit.text = _joined_text(fit.text, passage, fit.direction)
 	return _text_fits(fit.text, fit.area, fit.style, fit.ruby)
 

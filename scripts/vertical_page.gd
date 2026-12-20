@@ -3,17 +3,20 @@ extends Control
 
 const RubyOverlay = preload("ruby_overlay.gd")
 const COLUMN_SCALE := 1.6
-const RUBY_OFFSET := 0.35
-
+const RUBY_SCALE := 0.5
+const RUBY_GAP := 0.14
 const BREAKS := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 const ROTATE_IF_UNCHANGED := "─━┄┅┈┉╌╍═╴╶╸╺╼╾-‐‑‒–—―−－﹣ーｰ〜～~…‥⋯:：=＝→←↔⇒⇐⇔()[]{}（）［］｛｝「」『』〈〉《》【】〔〕〖〗〘〙〚〛｢｣"
 
 var texts := PackedStringArray()
 var columns: Array[TextLine] = []
-var column_sources := []
+var column_readings: Array[Array] = []
 var rubies := []
 var scroll: ScrollContainer
 var column_width := 0
+var ruby_size := 0
+var ruby_gap := 0
+var ruby_lane := 0
 var previous_width := 0
 var first_new := 0
 var text_height := 0.0
@@ -29,7 +32,13 @@ func apply_style(style: Dictionary) -> void:
 	text_color = style.get("text_color", settings.font_color)
 	outline_color = style.get("outline_color", Color.BLACK)
 	outline_size = style.get("outline_size", 0)
-	column_width = ceili(font_size * COLUMN_SCALE)
+	ruby_size = ceili(font_size * RUBY_SCALE)
+	ruby_gap = ceili(font_size * RUBY_GAP) + outline_size
+
+func width_per_column(has_ruby: bool) -> int:
+	# Leave a gap beside the kanji and a margin on both sides of the column.
+	var lane := ruby_size + ruby_gap
+	return font_size + lane + 2 * ruby_gap if has_ruby else ceili(font_size * COLUMN_SCALE)
 
 func _ready() -> void:
 	scroll = get_parent()
@@ -43,12 +52,15 @@ func show_passages(passages: PackedStringArray, first_new_index: int, annotation
 	first_new = first_new_index
 	texts = passages
 	rubies = annotations
+	var has_ruby := annotations.any(func(items): return not items.is_empty())
+	ruby_lane = ruby_size + ruby_gap if has_ruby else 0
+	column_width = width_per_column(has_ruby)
 	_layout_columns()
 
-func _vertical_line(text: String) -> TextLine:
+func _vertical_line(text: String, pixels := 0) -> TextLine:
 	var line := TextLine.new()
 	line.orientation = TextServer.ORIENTATION_VERTICAL
-	line.add_string(text, reader_font, font_size, "ja")
+	line.add_string(text, reader_font, pixels if pixels else font_size, "ja")
 	return line
 
 func _display_column(text: String) -> TextLine:
@@ -99,7 +111,7 @@ func _layout_columns() -> void:
 	if text_height <= 0 or texts.is_empty():
 		return
 	columns.clear()
-	column_sources.clear()
+	column_readings.clear()
 	for i in texts.size():
 		if i == first_new:
 			previous_width = columns.size() * column_width
@@ -109,12 +121,7 @@ func _layout_columns() -> void:
 		for j in range(0, breaks.size(), 2):
 			var text := texts[i].substr(breaks[j], breaks[j + 1] - breaks[j])
 			columns.append(_display_column(text))
-			column_sources.append({
-				"passage": i,
-				"start": breaks[j],
-				"end": breaks[j + 1],
-				"measure": _vertical_line(text),
-			})
+			column_readings.append(_column_readings(i, breaks[j], breaks[j + 1], text))
 	custom_minimum_size.x = columns.size() * column_width
 	queue_redraw()
 	_reveal_current.call_deferred()
@@ -128,56 +135,60 @@ func _reveal_current() -> void:
 
 func _draw() -> void:
 	var x := size.x
-	var server := TextServerManager.get_primary_interface()
 	for index in columns.size():
 		var column := columns[index]
 		x -= column_width
 		# Vertical glyphs sit on the baseline, not the center of the line box.
-		var axis := roundf(x + column_width / 2.0)
+		var axis := roundf(x + (column_width - ruby_lane) / 2.0)
 		var origin := Vector2(axis - column.get_line_ascent(), 0)
-		_draw_line(column, origin)
+		_draw_line(column, origin, outline_size)
 		for mark: TextLine in column.get_objects():
 			var center := Vector2(axis, column.get_object_rect(mark).get_center().y)
 			draw_set_transform(center, PI / 2.0)
-			_draw_line(mark, -mark.get_size() / 2.0)
+			_draw_line(mark, -mark.get_size() / 2.0, outline_size)
 			draw_set_transform(Vector2.ZERO)
-		_draw_ruby(server, column_sources[index], axis)
+		_draw_ruby(column_readings[index], axis)
 
-func _draw_ruby(server: TextServer, source: Dictionary, axis: float) -> void:
-	var passage: int = source.passage
-	if passage >= rubies.size():
-		return
-	var ruby_size := RubyOverlay.font_size(font_size)
+func _column_readings(passage: int, start: int, end: int, text: String) -> Array:
+	if passage >= rubies.size() or rubies[passage].is_empty():
+		return []
+	var readings := []
+	var server := TextServerManager.get_primary_interface()
+	var measure := _vertical_line(text)
 	for annotation in rubies[passage]:
-		if annotation.start < source.start or annotation.end > source.end:
+		if annotation.start < start or annotation.end > end:
 			continue
-		var local_start: int = annotation.start - source.start
-		var local_end: int = annotation.end - source.start
-		var first := server.shaped_text_get_grapheme_bounds(source.measure.get_rid(), local_start + 1)
-		var last := server.shaped_text_get_grapheme_bounds(source.measure.get_rid(), local_end)
+		var first := server.shaped_text_get_grapheme_bounds(measure.get_rid(), annotation.start - start + 1)
+		var last := server.shaped_text_get_grapheme_bounds(measure.get_rid(), annotation.end - start)
 		if first == Vector2.ZERO or last == Vector2.ZERO:
 			continue
-		_draw_vertical_reading(annotation.reading, axis + column_width * RUBY_OFFSET,
-			Vector2(first.x, last.y), ruby_size)
+		RubyOverlay.append_reading(readings, annotation, Vector2(first.x, last.y))
+	for item in readings:
+		item.line = _vertical_line(item.reading, ruby_size)
+	return readings
 
-func _draw_vertical_reading(reading: String, x: float, bounds: Vector2, ruby_size: int) -> void:
-	var line_height := reader_font.get_height(ruby_size)
-	var total := line_height * reading.length()
-	var y := (bounds.x + bounds.y - total) / 2.0
-	var ascent := reader_font.get_ascent(ruby_size)
-	for character in reading:
-		var width := reader_font.get_string_size(character, HORIZONTAL_ALIGNMENT_LEFT, -1, ruby_size).x
-		var position := Vector2(x - width / 2.0, y + ascent)
-		if outline_size > 0:
-			draw_string_outline(reader_font, position, character, HORIZONTAL_ALIGNMENT_LEFT, -1,
-				ruby_size, maxi(1, outline_size / 2), outline_color)
-		draw_string(reader_font, position, character, HORIZONTAL_ALIGNMENT_LEFT, -1,
-			ruby_size, text_color)
-		y += line_height
+func _draw_ruby(readings: Array, axis: float) -> void:
+	var x := roundf(axis + (font_size + ruby_size) / 2.0 + ruby_gap)
+	var top := 0.0
+	for i in readings.size():
+		var item: Dictionary = readings[i]
+		# Long readings can borrow unused space, but never cross into the next reading.
+		var bottom := text_height
+		if i + 1 < readings.size():
+			bottom = (item.bounds.y + readings[i + 1].bounds.x) / 2.0
+		var line: TextLine = item.line
+		var height := line.get_size().y
+		var draw_height := minf(height, bottom - top)
+		if draw_height > 0:
+			var y := clampf((item.bounds.x + item.bounds.y - draw_height) / 2.0, top, bottom - draw_height)
+			draw_set_transform(Vector2(x, roundf(y)), 0, Vector2(1, draw_height / height))
+			_draw_line(line, Vector2(-line.get_line_ascent(), 0), ceili(outline_size / 2.0))
+			draw_set_transform(Vector2.ZERO)
+		top = bottom
 
-func _draw_line(line: TextLine, origin: Vector2) -> void:
-	if outline_size > 0:
-		line.draw_outline(get_canvas_item(), origin, outline_size, outline_color)
+func _draw_line(line: TextLine, origin: Vector2, stroke: int) -> void:
+	if stroke > 0:
+		line.draw_outline(get_canvas_item(), origin, stroke, outline_color)
 	line.draw(get_canvas_item(), origin, text_color)
 
 func _gui_input(event: InputEvent) -> void:

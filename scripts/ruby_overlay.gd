@@ -15,6 +15,16 @@ static func font_size(base_size: int) -> int:
 static func reserve_height(base_size: int) -> int:
 	return font_size(base_size) + 2
 
+static func append_reading(runs: Array, annotation: Dictionary, bounds: Vector2, y := 0.0) -> void:
+	# Only join consecutive pairs on this row or column, never neighboring ruby elements.
+	if annotation.get("joined", false) and not runs.is_empty() and runs[-1].end == annotation.start \
+			and absf(runs[-1].y - y) <= 1.0:
+		runs[-1].bounds.y = bounds.y
+		runs[-1].reading += annotation.reading
+	else:
+		runs.append({"bounds": bounds, "y": y, "reading": annotation.reading})
+	runs[-1].end = annotation.end
+
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -48,13 +58,19 @@ func _draw() -> void:
 	var color := label.get_theme_color("font_color")
 	var outline_size := label.get_theme_constant("outline_size")
 	var outline_color := label.get_theme_color("font_outline_color")
+	for segment in _reading_segments():
+		_draw_reading(segment, font, ruby_size, color, outline_size, outline_color)
+
+func _reading_segments() -> Array:
+	var runs := []
 	for annotation in annotations:
 		var start := clampi(annotation.start, 0, label.text.length())
 		var end := clampi(annotation.end, start, label.text.length())
 		if end <= start:
 			continue
 		for segment in _line_segments(start, end):
-			_draw_reading(segment, annotation.reading, font, ruby_size, color, outline_size, outline_color)
+			append_reading(runs, annotation, Vector2(segment.left, segment.right), segment.y)
+	return runs
 
 func _line_segments(start: int, end: int) -> Array:
 	var segments := []
@@ -73,10 +89,11 @@ func _line_segments(start: int, end: int) -> Array:
 			segments[-1].right = maxf(segments[-1].right, rect.end.x)
 	return segments
 
-func _draw_reading(segment: Dictionary, reading: String, font: Font, ruby_size: int,
+func _draw_reading(segment: Dictionary, font: Font, ruby_size: int,
 		color: Color, outline_size: int, outline_color: Color) -> void:
+	var reading: String = segment.reading
 	var width: float = font.get_string_size(reading, HORIZONTAL_ALIGNMENT_LEFT, -1, ruby_size).x
-	var center: float = (segment.left + segment.right) / 2.0
+	var center: float = (segment.bounds.x + segment.bounds.y) / 2.0
 	var baseline := Vector2(center - width / 2.0, segment.y - maxf(1.0, ruby_size * BASELINE_GAP))
 	if outline_size > 0:
 		draw_string_outline(font, baseline, reading, HORIZONTAL_ALIGNMENT_LEFT, -1,

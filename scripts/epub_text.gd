@@ -3,6 +3,7 @@ extends RefCounted
 const RUBY_OPEN := "\uE000"
 const RUBY_MID := "\uE001"
 const RUBY_CLOSE := "\uE002"
+const RUBY_CONTINUE := "\uE003"
 const JA_CHUNK := 72
 const JA_SENTENCE := 70
 const EN_CHUNK := 220
@@ -26,19 +27,20 @@ static func _encode_ruby(events: Array) -> String:
 			reading_done = true
 			continue
 		if reading_done:
-			result += _ruby_segment(base, reading)
+			result += _ruby_segment(base, reading, result.ends_with(RUBY_CLOSE))
 			base = ""
 			reading = ""
 			reading_done = false
 		base += event.text
-	return result + _ruby_segment(base, reading)
+	return result + _ruby_segment(base, reading, result.ends_with(RUBY_CLOSE))
 
-static func _ruby_segment(base: String, reading: String) -> String:
+static func _ruby_segment(base: String, reading: String, joined: bool) -> String:
 	if base.is_empty():
 		return ""
 	if reading.is_empty():
 		return base
-	return RUBY_OPEN + base + RUBY_MID + reading + RUBY_CLOSE
+	# Keep each rb/rt pair for wrapping, but remember which belong to one ruby element.
+	return RUBY_OPEN + base + RUBY_MID + (RUBY_CONTINUE if joined else "") + reading + RUBY_CLOSE
 
 static func _extract_ruby(raw: String) -> Dictionary:
 	var text := ""
@@ -61,7 +63,8 @@ static func _extract_ruby(raw: String) -> Dictionary:
 		var start := text.length()
 		text += base
 		if not base.is_empty() and not reading.is_empty():
-			spans.append({"start": start, "end": start + base.length(), "reading": reading})
+			spans.append({"start": start, "end": start + base.length(),
+				"reading": reading.trim_prefix(RUBY_CONTINUE), "joined": reading.begins_with(RUBY_CONTINUE)})
 		pos = close + 1
 	return {"text": text, "spans": spans}
 
@@ -133,6 +136,6 @@ static func _spans_in(spans: Array, start: int, end: int) -> Array:
 			visible.append({
 				"start": span.start - start,
 				"end": span.end - start,
-				"reading": span.reading,
+				"reading": span.reading, "joined": span.joined and span.start > start,
 			})
 	return visible

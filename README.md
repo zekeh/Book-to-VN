@@ -104,6 +104,11 @@ For `books/alice-in-wonderland.epub`, attach
 title and Chapter I (passages 29-103 in this edition). Alice uses the
 existing sister portrait, and the music starts at the rabbit hole on line 39.
 
+For `gongitsune.m4b`, keep it beside `gongitsune.srt` and attach
+`books/sample-config/gongitsune.json` to the **[SRT + M4B]** entry, not the
+EPUB. The sample adds backgrounds, speaker labels and furigana across all
+277 passages. Turn on Voice to hear the original recording.
+
 Use a UTF-8 JSON file with a `lines` list or object. Use the **1-based passage
 numbers** in the reader, not wrapped screen rows, EPUB source lines or SRT
 timestamps. Use ADV without Add to fit to check the numbers. For example:

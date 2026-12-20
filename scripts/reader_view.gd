@@ -156,7 +156,8 @@ func _ruby_items(start: int, end: int) -> Array:
 	for index in range(start, end):
 		for annotation in reader.ruby_for(index):
 			items.append({"start": annotation.start + offset,
-				"end": annotation.end + offset, "reading": annotation.reading})
+				"end": annotation.end + offset, "reading": annotation.reading,
+				"joined": annotation.get("joined", false)})
 		offset += globals.passages[index].length() + (passage_separator.length() if index < end - 1 else 0)
 	return items
 

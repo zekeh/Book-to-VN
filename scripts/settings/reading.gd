@@ -125,7 +125,7 @@ static func _reader_toggles(options: Settings, list: VBoxContainer) -> void:
 		options.show_progress = enabled
 		options._save_preferences()
 	)
-	Helpers._check_row(list, "Furigana", options.show_furigana, func(enabled: bool):
+	Helpers._check_row(list, "Show Furigana", options.show_furigana, func(enabled: bool):
 		options.show_furigana = enabled
 		options._save_preferences()
 		if globals.reading:

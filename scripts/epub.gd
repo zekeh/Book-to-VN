@@ -20,9 +20,10 @@ var _zip := ZIPReader.new()
 static var _anchors := {}
 static var _links := {}
 static var _toc_blocks := {}
-static var _contents := RegEx.create_from_string("(?i)^(?:table of contents|contents|目[\\s　]*次)$")
-static var _numbered := RegEx.create_from_string("(?i)^(?:第[\\s　]*[0-9０-９一二三四五六七八九十百千〇零]+[\\s　]*章" \
+static var _contents := RegEx.create_from_string("(?i)^(?:table of contents|contents|目[\\s　]*次|もくじ)$")
+static var _numbered := RegEx.create_from_string("(?i)^(?:(?:第[\\s　]*)?[0-9０-９一二三四五六七八九十百千〇零]+[\\s　]*章" \
 	+ "|chapter\\s+[0-9ivxlcdm]+\\b)")
+static var _story_section := RegEx.create_from_string("(?i)^(?:序章|終章|interlude\\b|prologue\\b|epilogue\\b)")
 
 static func _reset_book() -> void:
 	# Replace rather than clear: the reader can still hold the last book's arrays.
@@ -54,13 +55,21 @@ func read_book(path: String) -> bool:
 func _collect_titles(spine: PackedStringArray, toc: Dictionary) -> void:
 	var sections := {}
 	var named := {}
+	var targets := {}
 	for chapter in spine:
-		_process_chapter(chapter, toc, sections, named)
+		var start := passages.size()
+		_read_chapter(chapter)
+		# Image-only title pages share the next text file's first passage.
+		_anchor_targets(chapter, toc, start, targets)
+		if passages.size() > start:
+			_process_chapter(start, targets, sections, named)
+			targets.clear()
 	var titles := {}
-	for index in named:
-		if _numbered.search(named[index]):
-			titles[index] = named[index]
-	if titles.is_empty():
+	if named.values().any(func(label): return _numbered.search(label) != null):
+		for index in named:
+			if _numbered.search(named[index]) or _story_section.search(named[index]):
+				titles[index] = named[index]
+	else:
 		titles = named if not named.is_empty() else sections
 		chapter_end = passages.size()
 	chapter_starts = PackedInt32Array(titles.keys())
@@ -68,16 +77,8 @@ func _collect_titles(spine: PackedStringArray, toc: Dictionary) -> void:
 	for index in chapter_starts:
 		chapter_titles.append(titles[index])
 
-func _process_chapter(chapter: String, toc: Dictionary, sections: Dictionary,
+static func _process_chapter(start: int, targets: Dictionary, sections: Dictionary,
 		named: Dictionary) -> void:
-	var start := passages.size()
-	_anchors.clear()
-	_links.clear()
-	_toc_blocks.clear()
-	_read_chapter(chapter)
-	if passages.size() == start:
-		return
-	var targets := _anchor_targets(chapter, toc, start)
 	_find_contents(start, targets)
 	var visible := start
 	while _hidden(visible):
@@ -85,33 +86,31 @@ func _process_chapter(chapter: String, toc: Dictionary, sections: Dictionary,
 	if visible >= passages.size():
 		return
 	sections[visible] = "Chapter %d" % (sections.size() + 1)
-	if _number_targets(targets, named):
+	if _record_targets(targets, named):
 		chapter_end = passages.size()
 	elif chapter_end == start and chapter_end > 0:
 		# A chapter can continue in unlinked files. Stop at back matter,
 		# including afterwords omitted from the navigation document.
 		var heading := passages[start].strip_edges().to_lower()
-		if not toc.has(chapter) and heading not in BACK_MATTER:
+		if targets.is_empty() and heading not in BACK_MATTER:
 			chapter_end = passages.size()
 
-static func _number_targets(targets: Dictionary, named: Dictionary) -> bool:
-	var numbered := false
+static func _record_targets(targets: Dictionary, named: Dictionary) -> bool:
+	var story := false
 	for index in targets:
 		var label: String = targets[index]
 		if _contents.search(label) or _hidden(index):
 			continue
 		named[index] = label
-		if _numbered.search(label):
-			numbered = true
-	return numbered
+		if _numbered.search(label) or _story_section.search(label):
+			story = true
+	return story
 
-static func _anchor_targets(chapter: String, toc: Dictionary, start: int) -> Dictionary:
-	var targets := {}
+static func _anchor_targets(chapter: String, toc: Dictionary, start: int, targets: Dictionary) -> void:
 	for fragment in toc.get(chapter, {}):
 		var index: int = _anchors.get(fragment, start)
-		if index < passages.size():
+		if index < passages.size() or (start == passages.size() and image_pages.has(start)):
 			targets[index] = toc[chapter][fragment]
-	return targets
 
 static func _hidden(index: int) -> bool:
 	var pos := contents_starts.bsearch(index, false)
@@ -146,6 +145,9 @@ static func _contents_end(index: int, targets: Dictionary) -> int:
 	return end
 
 func _read_chapter(path: String) -> void:
+	_anchors.clear()
+	_links.clear()
+	_toc_blocks.clear()
 	var xml := XMLParser.new()
 	if xml.open_buffer(_zip.read_file(path)) != OK:
 		return

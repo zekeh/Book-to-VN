@@ -3,6 +3,7 @@ extends RefCounted
 
 const Index = preload("book_index.gd")
 const PICKER_RATIO := 0.85
+const BOOK_COLUMNS := 4 # Title, config, toggle, delete.
 
 static var subtitle_sources: Dictionary[String, String] = {}
 
@@ -50,25 +51,30 @@ func _library() -> void:
 	Helpers._button(Main.page, "+ Import EPUB / SRT", _pick, true)
 	var list := Helpers._list(Main.page)
 	var books := Index._book_entries()
-	for key in books.order:
-		_add_book_row(list, books.entries[key])
-	if not list.get_child_count():
+	if books.order.is_empty():
 		Helpers._label(list, "Import an EPUB or SRT to begin reading.")
+		return
+	var grid := GridContainer.new()
+	grid.columns = BOOK_COLUMNS
+	grid.add_theme_constant_override("h_separation", Constants.ROW_GAP)
+	grid.add_theme_constant_override("v_separation", Helpers.LIST_GAP)
+	list.add_child(grid)
+	for key in books.order:
+		_add_book_row(grid, books.entries[key])
 
-func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
+func _add_book_row(grid: GridContainer, entry: Dictionary) -> void:
 	var id: String = entry.id
 	var ext: String = entry.ext
 	var info: ConfigFile = entry.info
-	var row := Helpers._row(list)
 	var title: String = info.get_value("book", "title", id)
 	if ext == "srt":
 		title = ("[SRT] " if audio_for(id, info).is_empty() else "[SRT + M4B] ") + title
-	var open := Helpers._button(row, title, Main.reader.open_book.bind(id))
+	var open := Helpers._button(grid, title, Main.reader.open_book.bind(id))
 	open.clip_text = true
 	open.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var attached := FileAccess.file_exists(BookConfig.storage_path(id))
-	var config := Helpers._button(row, "Config" if attached else "Add config", _config_menu.bind(id, attached))
+	var config := Helpers._button(grid, "Config" if attached else "Add config", _config_menu.bind(id, attached))
 	config.add_theme_font_size_override("font_size", Constants.SMALL_FONT_SIZE)
 	if attached:
 		var toggle := CheckButton.new()
@@ -76,8 +82,12 @@ func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
 		toggle.accessibility_name = toggle.tooltip_text
 		toggle.button_pressed = info.get_value("book", "config_enabled", true)
 		toggle.toggled.connect(_toggle_config.bind(id, toggle))
-		row.add_child(toggle)
-	Helpers._button(row, "Delete", _ask_delete.bind(id, title, ext, entry.signature))
+		grid.add_child(toggle)
+	else:
+		var spacer := Control.new()
+		spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		grid.add_child(spacer)
+	Helpers._button(grid, "Delete", _ask_delete.bind(id, title, ext, entry.signature))
 
 static func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> void:
 	var path := "user://" + id + ".cfg"
