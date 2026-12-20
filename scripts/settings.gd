@@ -2,14 +2,15 @@ class_name Settings
 extends "settings/presentation.gd"
 
 signal background_changed(filename: String)
+signal background_color_changed(color: Color)
 signal speech_changed
 
 const Menu = preload("settings/menu.gd")
 const Preferences = preload("settings/preferences.gd")
+const Speech = preload("settings/speech.gd")
 const DEFAULT_DIRS := Constants.DEFAULT_DIRS
 const DEFAULT_WINDOW := Constants.DEFAULT_WINDOW
 const CONFIG_PATH := Constants.CONFIG_PATH
-const LANGUAGE_SAMPLE_SIZE := 50
 const DEFAULT_KEYS := {
 	"left": KEY_LEFT, "right": KEY_RIGHT, "next": KEY_SPACE, "next_alt": KEY_ENTER,
 	"back": KEY_BACKSPACE, "hide": KEY_H, "auto": KEY_A, "voice": KEY_V,
@@ -19,13 +20,10 @@ const DEFAULT_KEYS := {
 const TAP_MODES := ["Reading direction", "Back on left", "Back on right", "Always advance"]
 enum TapMode { DIRECTION, LEFT, RIGHT, ADVANCE }
 
-static var _ja := RegEx.create_from_string("[\\x{3040}-\\x{30FF}]")
-static var _ko := RegEx.create_from_string("[\\x{AC00}-\\x{D7AF}]")
-static var _zh := RegEx.create_from_string("[\\x{4E00}-\\x{9FFF}]")
-
 var shortcuts := DEFAULT_KEYS.duplicate()
 var tap_mode := TapMode.DIRECTION
 var backgrounds := PackedStringArray()
+var background_color := RenderingServer.get_default_clear_color()
 var background := "":
 	set(value):
 		if background != value:
@@ -66,6 +64,7 @@ var vertical_text: bool
 var force_vertical: bool
 var preferences := ConfigFile.new()
 var directories := DEFAULT_DIRS.duplicate()
+var home_dir := ""
 
 func _ready() -> void:
 	add_child(windows_speech)
@@ -73,11 +72,12 @@ func _ready() -> void:
 	add_child(music)
 	music.finished.connect(music.play)
 	_setup_theme()
-	Preferences.load_defaults(self, true)
+	preferences.load(CONFIG_PATH)
+	home_dir = preferences.get_value("setup", "home", "")
+	Preferences.load_defaults(self)
 	var values := defaults.duplicate()
-	if preferences.load(CONFIG_PATH) == OK:
-		Preferences.merge(self, values, preferences)
-		Preferences.load_controls(self)
+	Preferences.merge(self, values, preferences)
+	Preferences.load_controls(self)
 	_apply_preferences(values)
 	if preferences.has_section_key("display", "window_size") or window_size != DEFAULT_WINDOW:
 		_apply_window_size()
@@ -90,6 +90,8 @@ func _apply_preferences(values: Dictionary) -> void:
 
 func _apply_display(values: Dictionary) -> void:
 	background = values.background
+	background_color = values.background_color
+	background_color_changed.emit(background_color)
 	window_size = values.window_size
 	default_font = load_font_file(defaults.font)
 	if not default_font:
@@ -139,7 +141,9 @@ func _play_music(track: String) -> void:
 
 func _restore_defaults() -> void:
 	reset_controls()
-	Preferences.load_defaults(self)
+	if preferences.has_section("directories"):
+		preferences.erase_section("directories")
+	Preferences.refresh_folders(self)
 	_apply_preferences(defaults)
 	_apply_window_size()
 	_save_preferences()
@@ -149,35 +153,10 @@ func reset_controls() -> void:
 	tap_mode = TapMode.DIRECTION
 
 static func speech_voices() -> Array:
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
-		return []
-	return DisplayServer.tts_get_voices()
-
-static func _detect_language(sample: String) -> String:
-	if _ja.search(sample):
-		return "ja"
-	if _ko.search(sample):
-		return "ko"
-	if _zh.search(sample):
-		return "zh"
-	return "en"
+	return Speech.voices()
 
 func speech_voice(passages: PackedStringArray) -> String:
-	if not tts_enabled:
-		return ""
-	if OS.has_feature("windows") and tts_voice.begins_with("sapi:"):
-		return tts_voice
-	var voices := speech_voices()
-	if voices.is_empty():
-		return ""
-	for voice in voices:
-		if voice.id == tts_voice:
-			return voice.id
-	var language := _detect_language("\n".join(passages.slice(0, LANGUAGE_SAMPLE_SIZE)))
-	for voice in voices:
-		if voice.language.begins_with(language):
-			return voice.id
-	return voices[0].id
+	return Speech.choose(tts_enabled, tts_voice, passages)
 
 func fill_enabled() -> bool:
 	return nvl_fill if nvl_mode else adv_fill

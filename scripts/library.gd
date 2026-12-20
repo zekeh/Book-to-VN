@@ -2,6 +2,7 @@ class_name Library
 extends RefCounted
 
 const Index = preload("book_index.gd")
+const Home = preload("settings/home.gd")
 const PICKER_RATIO := 0.85
 const BOOK_COLUMNS := 4 # Title, config, toggle, delete.
 
@@ -36,15 +37,21 @@ func setup_import(on_file: Callable, on_web_file: Callable) -> void:
 	picker.file_selected.connect(on_file)
 	Main.instance.add_child(picker)
 	if not OS.has_feature("web"):
-		var folder := ProjectSettings.globalize_path(settings.directories.books)
-		if DirAccess.dir_exists_absolute(folder):
-			picker.current_dir = folder
+		update_book_folder()
 	else:
 		web_callback = JavaScriptBridge.create_callback(on_web_file)
+
+func update_book_folder() -> void:
+	var folder := ProjectSettings.globalize_path(settings.directories.books)
+	if DirAccess.dir_exists_absolute(folder):
+		picker.current_dir = folder
 
 func _library() -> void:
 	Main.reader._clear()
 	globals.passages.clear()
+	if OS.has_feature("pc") and settings.home_dir.is_empty():
+		Home.build(settings, Main.page)
+		return
 	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Library", Constants.TITLE_FONT_SIZE)
 	Helpers._button(header, "Settings", settings._settings.bind(_library))

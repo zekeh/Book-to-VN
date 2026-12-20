@@ -13,9 +13,11 @@ const Reading = preload("reading.gd")
 const Appearance = preload("appearance.gd")
 const Media = preload("media_display.gd")
 const Controls = preload("controls.gd")
+const Folders = preload("folders.gd")
 const CATEGORIES := ["Reading", "Appearance", "Display", "Playback", "Controls"]
 
 var options: Settings
+var categories := CATEGORIES.duplicate()
 var sidebar := VBoxContainer.new()
 var compact_menu: OptionButton
 var content := VBoxContainer.new()
@@ -25,6 +27,8 @@ var reset: Button
 
 func build(owner_settings: Settings, return_to: Callable) -> void:
 	options = owner_settings
+	if OS.has_feature("pc"):
+		categories.append("Folders")
 	size_flags_vertical = SIZE_EXPAND_FILL
 	var surface := Helpers._style(Color("101c32ee"))
 	surface.set_content_margin_all(MENU_PADDING)
@@ -67,9 +71,9 @@ func _build_tabs(stack: VBoxContainer) -> void:
 	content.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_child(content)
 	var active := Helpers._style(CREAM)
-	for i in CATEGORIES.size():
-		compact_menu.add_item(CATEGORIES[i])
-		var tab := Helpers._button(sidebar, CATEGORIES[i], _select.bind(i))
+	for i in categories.size():
+		compact_menu.add_item(categories[i])
+		var tab := Helpers._button(sidebar, categories[i], _select.bind(i))
 		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
 		tab.add_theme_font_size_override("font_size", Constants.LABEL_FONT_SIZE)
 		tab.add_theme_stylebox_override("disabled", active)
@@ -93,9 +97,9 @@ func _select(index: int) -> void:
 		content.remove_child(child)
 		child.queue_free()
 	var list := Helpers._list(content)
-	title = Helpers._label(list, CATEGORIES[index], TAB_TITLE_SIZE)
+	title = Helpers._label(list, categories[index], TAB_TITLE_SIZE)
 	title.visible = sidebar.visible
-	match CATEGORIES[index]:
+	match categories[index]:
 		"Reading":
 			Reading.build(options, list)
 		"Appearance":
@@ -110,3 +114,5 @@ func _select(index: int) -> void:
 			var controls := Controls.new()
 			list.add_child(controls)
 			controls.build(options)
+		"Folders":
+			Folders.build(options, list)

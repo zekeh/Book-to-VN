@@ -9,13 +9,37 @@ static func build_display(options: Settings, list: VBoxContainer) -> void:
 	for file in options.backgrounds:
 		picker.add_item(file)
 	picker.select(options.backgrounds.find(options.background) + 1)
+	var swatch := _background_color_row(options, list)
+	var color_row := swatch.get_parent()
 	picker.item_selected.connect(func(index: int):
 		options.background = "" if index == 0 else options.backgrounds[index - 1]
+		color_row.visible = index == 0
 		options._save_preferences()
 	)
-
+	swatch.color_changed.connect(func(color: Color):
+		options.background_color = color
+		options.background_color_changed.emit(color)
+	)
+	swatch.popup_closed.connect(options._save_preferences)
 	if Settings._can_resize_window():
 		_window_options(options, list)
+
+static func _background_color_row(options: Settings, list: VBoxContainer) -> ColorPickerButton:
+	var row := Helpers._row(list)
+	Helpers._label(row, "Background color")
+	var swatch := ColorPickerButton.new()
+	swatch.edit_alpha = false
+	swatch.color = options.background_color
+	swatch.custom_minimum_size = Vector2(Constants.MIN_X_SIZE, Constants.MIN_Y_SIZE)
+	row.add_child(swatch)
+	Helpers._button(row, "Reset", func():
+		swatch.color = options.defaults.background_color
+		options.background_color = options.defaults.background_color
+		options.background_color_changed.emit(options.background_color)
+		options._save_preferences()
+	)
+	row.visible = options.background.is_empty()
+	return swatch
 
 static func build_audio(options: Settings, list: VBoxContainer) -> void:
 	_speech_options(options, list)

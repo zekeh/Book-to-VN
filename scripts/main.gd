@@ -37,7 +37,8 @@ func _ready() -> void:
 	page.add_theme_constant_override("separation", PAGE_GAP)
 	margin.add_child(page)
 	library.setup_import(_import_path, _web_selected)
-	_auto_import_books()
+	if not OS.has_feature("pc") or not settings.home_dir.is_empty():
+		_auto_import_books()
 	library._library()
 
 static func _auto_import_books() -> void:

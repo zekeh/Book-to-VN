@@ -3,25 +3,33 @@ extends Constants
 const MAX_FONT_DEPTH := 4
 const MAX_SYSTEM_FONTS := 2000
 
-static func read_directories(options: Settings, config: ConfigFile) -> void:
+static func read_directories(options: Settings, config: ConfigFile, base := "") -> void:
 	for key in options.directories:
-		var value: Variant = config.get_value("directories", key, "")
-		if not value is String or value.strip_edges().is_empty():
-			continue
-		var path := _dir_path(value.strip_edges())
-		if DirAccess.dir_exists_absolute(path):
-			options.directories[key] = path.simplify_path()
-		else:
-			push_warning("Missing %s directory: %s. Using %s." % [key, path, options.directories[key]])
+		if config.has_section_key("directories", key):
+			_read_directory(options, key, config.get_value("directories", key, ""), base)
 
-static func _dir_path(value: String) -> String:
+static func _read_directory(options: Settings, key: String, value: Variant, base := "") -> void:
+	if not value is String or value.strip_edges().is_empty():
+		return
+	var path := _dir_path(value.strip_edges(), base).simplify_path()
+	var bundled := String(DEFAULT_DIRS[key]).trim_suffix("/")
+	if path.trim_suffix("/") == bundled or DirAccess.dir_exists_absolute(path):
+		options.directories[key] = path
+	else:
+		push_warning("Missing %s directory: %s. Using %s." % [key, path, options.directories[key]])
+
+static func _dir_path(value: String, base := "") -> String:
 	var path: String = value.replace("\\", "/")
-	if path.is_absolute_path():
+	if path.is_absolute_path() or path.begins_with("res://") or path.begins_with("user://"):
 		return path
-	var base := "res://"
+	if not base.is_empty():
+		return base.path_join(path)
+	base = "res://"
 	if OS.has_feature("pc"):
-		base = ProjectSettings.globalize_path("res://") if OS.has_feature("editor") \
-			else OS.get_executable_path().get_base_dir()
+		if OS.has_feature("editor"):
+			base = ProjectSettings.globalize_path("res://")
+		else:
+			base = OS.get_executable_path().get_base_dir()
 	return base.path_join(path)
 
 static func _assets(folder: String, extensions: Array) -> PackedStringArray:
@@ -79,6 +87,7 @@ static func _scan_fonts(dir_path: String, result: PackedStringArray, depth: int)
 static func discover(options: Settings) -> void:
 	options.backgrounds = _assets(options.directories.backgrounds, Constants.IMAGE_TYPES)
 	options.tracks = _assets(options.directories.music, Constants.AUDIO_TYPES)
+	options.fonts.clear()
 	for file in _assets(options.directories.fonts, FONT_TYPES):
 		options.fonts.append(options.directories.fonts.path_join(file))
 	for path in _system_fonts():

@@ -1,9 +1,9 @@
 # BookToVN
 
-Open this folder's project.godot in Godot and press F5. On startup the
-library imports new EPUB and SRT files directly inside `books/`, including the illustrated
-Japanese sample. Restart the app after adding files. Desktop exports also
-scan a `books/` folder beside the executable.
+Open this folder's project.godot in Godot and press F5. On first run, choose
+the home folder described under Folder locations. On startup the library imports
+new EPUB and SRT files directly inside the configured books folder, including the
+illustrated Japanese sample in this project. Restart the app after adding files.
 Select its title, or choose Import EPUB / SRT and then select a book in the library.
 The Godot Output panel logs the selected path (filename on Web) and passage count.
 
@@ -52,7 +52,8 @@ The Godot Output panel logs the selected path (filename on Web) and passage coun
 Choose a page in the sidebar or, on a narrow screen, the category dropdown.
 **Reading** covers ADV/NVL, spacing, progress and clipboard copying.
 **Appearance** contains the font, colors and preview. **Display** contains
-backgrounds, illustrations and desktop window size. **Playback** contains
+backgrounds, illustrations and desktop window size. **Folders** contains the
+four media locations. **Playback** contains
 autoplay, reading speed, music and separate voice and music volume sliders.
 Voice volume defaults to 100%. At 0%, narration is muted but autoplay
 still follows the audio timing. Toggle Voice off to use silent reading speed.
@@ -231,9 +232,32 @@ and then to Settings. Menus, buttons and other books keep their own colors.
 
 ## Folder locations
 
-Edit `[directories]` in `defaults.ini` and restart. On desktop, you can
-put just this section in `defaults.ini` beside the exported executable.
-For example:
+On desktop, first-run setup asks for a **BookToVN home folder**. The suggested
+location is `Documents/BookToVN`, but you can choose another writable folder.
+Setup creates:
+
+```text
+BookToVN/
+├── defaults.ini
+├── books/         empty
+├── fonts/         empty
+├── music/         empty
+└── backgrounds/   the five bundled sky images
+```
+
+These four folders become the default media locations. Existing books already
+imported into the app's library remain available; choosing the folder does not
+copy or move them. Reading positions and application preferences remain in
+Godot's per-user `user://` storage.
+
+Open **Settings > Folders** to choose a different Books, Fonts, Music or
+Backgrounds folder. Changes apply immediately and are saved for your user
+account. Changing Books imports new EPUB and SRT files without removing
+previously imported books or saves. Use **Reset** beside a folder to use the
+path configured in the home folder's `defaults.ini` again.
+
+Edit `[directories]` in the home folder's `defaults.ini` to change the default
+locations. Relative paths are beside that INI file. For example:
 
 ```ini
 [directories]
@@ -243,62 +267,68 @@ fonts="media/fonts"
 music="media/music"
 ```
 
-- Use forward slashes. Relative desktop paths start at the project root in
-  the editor or beside the exported executable. `res://` means bundled
-  resources and `user://` means app storage. Web and mobile should use
-  bundled or app storage paths. The browser controls its own file picker.
+- Use forward slashes. `res://` means bundled resources and `user://` means
+  app storage. Web and mobile should use bundled or app storage paths.
 - `books` sets the startup scan folder and the starting folder for both
-  desktop book imports and the JSON config picker. With the default
-  `res://books/`, desktop exports also scan `books/`
-  beside the executable. Changing it does not move or remove existing imports.
+  desktop book imports and the JSON config picker. Changing it does not move
+  or remove existing imports.
 - Background, font and music menus read files directly in the chosen folders.
   External desktop assets do not require Godot import. Bare JSON filenames
   check the JSON's folder first, then these locations, then bundled assets.
-  Missing directories fall back to the previous or bundled location.
 - `[reader] font` in `defaults.ini` sets the initial reader font, interface font
   and fallback for missing glyphs. An empty or unavailable default uses Godot's
   built-in font. No particular font file is required.
 
 ## Background images
 
-Choose Settings > Background to switch between none and
-images in `backgrounds/`. The default is `day.png`, set with
-`background="day.png"` in `defaults.ini`. `Sunset.png` is a 1920 x 1080
-render of the original.
+Choose Settings > Display > Background to switch between None and images in
+the configured backgrounds folder. Selecting None shows a solid color; use the
+Background color swatch that appears to change it. The defaults are
+`background="day.png"` and `background_color="#4D4D4D"` in `defaults.ini`.
+`Sunset.png` is a 1920 x 1080 render of the original.
 
 The `day`, `day_clouds`, `gloomy`, `night` and `sunset` backgrounds use the
 [Sky with Clouds Background Pixel Art](https://free-game-assets.itch.io/free-sky-with-clouds-background-pixel-art-set)
 set.
-Add PNG, JPEG, WebP or GIF files and let Godot import them before running or
-exporting. GIF backgrounds animate automatically (decoded with ffmpeg, which
-must be on PATH on desktop). Images fill the window without stretching,
+Add PNG, JPEG, WebP or GIF files to the configured backgrounds folder and
+restart. External desktop files do not need Godot import. GIF backgrounds animate
+automatically (decoded with ffmpeg, which must be on PATH on desktop). Images fill the window without stretching,
 cropping edges as needed.
 
 ## Background music
 
-Add WAV, MP3 or Ogg Vorbis files to `music/` and let Godot import them before
-running or exporting. In Settings, choose a track under Background music and
+Add WAV, MP3 or Ogg Vorbis files to the configured music folder and restart.
+External desktop files do not need Godot import. In Settings, choose a track under Background music and
 adjust Music volume. The track loops until you select Off. On web, the browser
 may require a click or tap before audio starts.
 
 ## Default settings
 
-Edit `defaults.ini` in the project root to change the starting reader and
-window settings. On desktop, you can also place a copy beside the exported
-executable. Values there override the bundled file. Web and mobile use
-the bundled file.
+Edit `defaults.ini` in the project root to change the built-in starting reader
+and window settings. On desktop, first-run setup copies this file to the chosen
+home folder and fills in that folder's media paths. Edit that home copy to
+control an installed app. The app never writes to either INI file.
 
 Saved preferences in `user://settings.cfg` take priority. Choose Settings >
-Restore defaults to reload the files and apply their values without changing
-books or saves. The app never writes to `defaults.ini`.
+Restore defaults to reload the INI files and apply their values without changing
+books or saves.
 
 ## Export
 
-Install matching Godot export templates. In each export preset, under Resources,
-include `defaults.ini, books/sample.epub, OFL.txt` in the non-resource export
-filter to bundle the defaults, sample and the Zen Maru Gothic font license.
-List other books individually if you want to distribute them. Web and mobile
-scan bundled books only. Use the Compatibility renderer.
+Install matching Godot export templates and use the Compatibility renderer.
+Export the **Windows Desktop** preset into an empty folder and distribute
+`BookToVN.exe` with `BookToVN.pck`. The editable `defaults.ini` is created in
+the user's chosen home folder on first run; a bundled copy remains in the PCK
+as the template and fallback.
+
+The Windows preset excludes books, screenshots, fonts, music and editor plugins.
+A new user starts with empty `books`, `fonts` and `music` home folders, plus the
+five sky images in `backgrounds`. The editor and EXE share the current Windows
+account's application data in `%APPDATA%\Godot\app_userdata\BookToVN`. This
+includes imported copies, attached configs, reading positions and preferences.
+It is not part of the export. To test a fresh install without affecting your
+saves, run it under a separate Windows account or a portable test profile.
+Never include the user-data folder in the installer.
 
 - Desktop: select the preset for your OS. The file dialog requests a native picker.
 - Web: use the Web preset and serve via localhost or HTTPS. The HTML picker

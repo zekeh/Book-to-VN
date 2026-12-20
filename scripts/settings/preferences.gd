@@ -13,31 +13,68 @@ static func _default_values() -> Dictionary:
 		"nvl_mode": false, "adv_fill": false, "nvl_fill": true, "nvl_step": DEFAULT_NVL_STEP, "vertical_text": false,
 		"force_vertical": false,
 		"passage_spacing": "space",
-		"music_track": "", "music_volume": DEFAULT_MUSIC_VOLUME, "voice_volume": VOLUME_MAX, "background": "day.png",
+		"music_track": "", "music_volume": DEFAULT_MUSIC_VOLUME, "voice_volume": VOLUME_MAX,
+		"background": "day.png", "background_color": RenderingServer.get_default_clear_color(),
 		"tts_enabled": false, "tts_voice": "", "tts_furigana": false,
 		"show_furigana": true,
 	}
 
-static func load_defaults(options: Settings, startup := false) -> void:
-	options.defaults = _default_values()
+static func _default_files(home: String) -> Array:
 	var paths := ["res://defaults.ini"]
 	if OS.has_feature("pc") and not OS.has_feature("editor"):
 		paths.append(OS.get_executable_path().get_base_dir().path_join("defaults.ini"))
+	if not home.is_empty():
+		paths.append(home.path_join("defaults.ini"))
+	return paths
+
+static func load_defaults(options: Settings) -> void:
+	options.defaults = _default_values()
+	options.directories = DEFAULT_DIRS.duplicate()
+	if not options.home_dir.is_empty():
+		for key in options.directories:
+			var folder := options.home_dir.path_join(key)
+			if DirAccess.dir_exists_absolute(folder):
+				options.directories[key] = folder
 	var configs: Array[ConfigFile] = []
-	for path in paths:
+	for path in _default_files(options.home_dir):
 		if not FileAccess.file_exists(path):
 			continue
 		var config := ConfigFile.new()
 		if config.load(path) == OK:
 			configs.append(config)
-			if startup:
-				Assets.read_directories(options, config)
+			Assets.read_directories(options, config, path.get_base_dir())
 		else:
 			push_warning("Could not read %s; using fallback settings." % path)
-	if startup:
-		Assets.discover(options)
+	Assets.read_directories(options, options.preferences)
+	Assets.discover(options)
+	if options.defaults.background not in options.backgrounds:
+		options.defaults.background = ""
 	for config in configs:
 		merge(options, options.defaults, config)
+
+static func refresh_folders(options: Settings) -> void:
+	var previous := options.directories
+	load_defaults(options)
+	if previous.books != options.directories.books:
+		Main.library.update_book_folder()
+		Main._auto_import_books()
+	if previous.backgrounds != options.directories.backgrounds:
+		var name := options.background
+		options.background = ""
+		if name in options.backgrounds:
+			options.background = name
+	if previous.music != options.directories.music:
+		var track := options.music_track
+		options._play_music("")
+		if track in options.tracks:
+			options._play_music(track)
+	if previous.fonts != options.directories.fonts:
+		options.default_font = Settings.load_font_file(options.defaults.font)
+		if not options.default_font:
+			options.default_font = ThemeDB.fallback_font
+			options.defaults.font = ""
+		Main.instance.theme.default_font = options.default_font
+		options._select_font(options.font_path if options.font_path in options.fonts else options.defaults.font)
 
 static func merge(options: Settings, values: Dictionary, config: ConfigFile) -> void:
 	for key in values:
@@ -146,4 +183,5 @@ static func _reader_values(options: Settings) -> Dictionary:
 		"tts_furigana": options.tts_furigana,
 		"show_furigana": options.show_furigana,
 		"background": options.background,
+		"background_color": options.background_color,
 	}
