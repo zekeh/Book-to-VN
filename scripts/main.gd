@@ -81,7 +81,7 @@ func _drop_duplicate(path: String, id: String, ext: String, automatic: bool) -> 
 	return true
 
 static func _verify_book(path: String, id: String, book: Variant, ext: String) -> String:
-	if FileAccess.get_sha256(path) == id and book.read_book(path):
+	if FileAccess.get_sha256(path) == id and (SRT.read_book(path) if ext == "srt" else book.read_book(path)):
 		return ""
 	if ext == "srt":
 		return "No timed subtitles found. Choose a UTF-8 SRT file."
@@ -147,7 +147,7 @@ func _store_import(data: PackedByteArray, id: String, ext: String, filename: Str
 		return _import_error(filename, "No space to store this book.", automatic)
 	file.store_buffer(data)
 	file.close()
-	var book: Variant = SRT.new() if ext == "srt" else EPUB.new()
+	var book: Variant = EPUB.new()
 	var error := _verify_book(path, id, book, ext)
 	if not error.is_empty():
 		DirAccess.remove_absolute(path)

@@ -14,26 +14,26 @@ const EN_MIN_CUT := 80
 const GAIJI_ALT_MAX := 8
 const BACK_MATTER = ["あとがき", "後書き", "afterword", "奥付", "colophon"]
 
-var title := ""
-var passages := PackedStringArray()
-var chapter_starts := PackedInt32Array()
-var chapter_titles := PackedStringArray()
-var contents_starts := PackedInt32Array()
-var contents_ends := PackedInt32Array()
-var chapter_end := 0
-var image_pages: Dictionary[int, Array] = {}
-var ruby_pages: Dictionary[int, Array] = {}
+static var title := ""
+static var passages := PackedStringArray()
+static var chapter_starts := PackedInt32Array()
+static var chapter_titles := PackedStringArray()
+static var contents_starts := PackedInt32Array()
+static var contents_ends := PackedInt32Array()
+static var chapter_end := 0
+static var image_pages: Dictionary[int, Array] = {}
+static var ruby_pages: Dictionary[int, Array] = {}
 var _zip := ZIPReader.new()
-var _nav_path := ""
-var _ncx_path := ""
-var _anchors := {}
-var _links := {}
-var _toc_blocks := {}
-var _gaiji := {}
-var _contents := RegEx.create_from_string("(?i)^(?:table of contents|contents|目[\\s　]*次)$")
-var _numbered := RegEx.create_from_string("(?i)^(?:第[\\s　]*[0-9０-９一二三四五六七八九十百千〇零]+[\\s　]*章" \
+static var _nav_path := ""
+static var _ncx_path := ""
+static var _anchors := {}
+static var _links := {}
+static var _toc_blocks := {}
+static var _gaiji := {}
+static var _contents := RegEx.create_from_string("(?i)^(?:table of contents|contents|目[\\s　]*次)$")
+static var _numbered := RegEx.create_from_string("(?i)^(?:第[\\s　]*[0-9０-９一二三四五六七八九十百千〇零]+[\\s　]*章" \
 	+ "|chapter\\s+[0-9ivxlcdm]+\\b)")
-var _space := RegEx.create_from_string("\\s+")
+static var _space := RegEx.create_from_string("\\s+")
 
 func read_book(path: String) -> bool:
 	if _zip.open(path) != OK:
@@ -90,7 +90,7 @@ func _process_chapter(chapter: String, toc: Dictionary, sections: Dictionary,
 		if not toc.has(chapter) and heading not in BACK_MATTER:
 			chapter_end = passages.size()
 
-func _number_targets(targets: Dictionary, named: Dictionary) -> bool:
+static func _number_targets(targets: Dictionary, named: Dictionary) -> bool:
 	var numbered := false
 	for index in targets:
 		var label: String = targets[index]
@@ -101,7 +101,7 @@ func _number_targets(targets: Dictionary, named: Dictionary) -> bool:
 			numbered = true
 	return numbered
 
-func _anchor_targets(chapter: String, toc: Dictionary, start: int) -> Dictionary:
+static func _anchor_targets(chapter: String, toc: Dictionary, start: int) -> Dictionary:
 	var targets := {}
 	for fragment in toc.get(chapter, {}):
 		var index: int = _anchors.get(fragment, start)
@@ -109,11 +109,11 @@ func _anchor_targets(chapter: String, toc: Dictionary, start: int) -> Dictionary
 			targets[index] = toc[chapter][fragment]
 	return targets
 
-func _hidden(index: int) -> bool:
+static func _hidden(index: int) -> bool:
 	var pos := contents_starts.bsearch(index, false)
 	return pos > 0 and index < contents_ends[pos - 1]
 
-func _find_contents(start: int, targets: Dictionary) -> void:
+static func _find_contents(start: int, targets: Dictionary) -> void:
 	# Keep the original passage IDs for saves and JSON; skip only the printed list.
 	var index := start
 	while index < passages.size():
@@ -133,7 +133,7 @@ func _find_contents(start: int, targets: Dictionary) -> void:
 			contents_ends.append(end)
 		index = end
 
-func _contents_end(index: int, targets: Dictionary) -> int:
+static func _contents_end(index: int, targets: Dictionary) -> int:
 	var end := index + 1
 	while end < passages.size() and not targets.has(end):
 		if not _links.has(end) and not _numbered.search(passages[end]):
@@ -174,7 +174,7 @@ func _reading_order(package: String) -> PackedStringArray:
 				in_title = false
 	return spine
 
-func _opf_element(xml: XMLParser, package: String, manifest: Dictionary,
+static func _opf_element(xml: XMLParser, package: String, manifest: Dictionary,
 		spine: PackedStringArray) -> Variant:
 	match _tag(xml):
 		"title":
@@ -212,7 +212,7 @@ func _ncx_entries(xml: XMLParser, source: String) -> Dictionary:
 			break
 	return state.entries
 
-func _ncx_event(xml: XMLParser, state: Dictionary) -> bool:
+static func _ncx_event(xml: XMLParser, state: Dictionary) -> bool:
 	var kind := xml.get_node_type()
 	if kind == XMLParser.NODE_ELEMENT:
 		_ncx_element(xml, state)
@@ -270,7 +270,7 @@ static func _nav_element(xml: XMLParser, state: Dictionary) -> void:
 		state.href = xml.get_named_attribute_value_safe("href")
 		state.label = ""
 
-func _toc_link(entries: Dictionary, source: String, href: String, label: String) -> void:
+static func _toc_link(entries: Dictionary, source: String, href: String, label: String) -> void:
 	var file := href.get_slice("#", 0).uri_decode()
 	var path := source if file.is_empty() else source.get_base_dir().path_join(file).simplify_path()
 	if not entries.has(path):
@@ -443,7 +443,7 @@ func _chapter_tag(tag: String, kind: int, path: String, xml: XMLParser,
 	elif kind == XMLParser.NODE_ELEMENT_END:
 		_chapter_element_end(tag, state)
 
-func _toc_enter(xml: XMLParser, state: Dictionary) -> void:
+static func _toc_enter(xml: XMLParser, state: Dictionary) -> void:
 	if state.toc_depth > 0:
 		state.toc_depth += 1
 		return
@@ -466,14 +466,14 @@ func _chapter_element(tag: String, path: String, xml: XMLParser, state: Dictiona
 		_add_text(state.text)
 		state.text = ""
 
-func _anchor(tag: String, xml: XMLParser, state: Dictionary) -> void:
+static func _anchor(tag: String, xml: XMLParser, state: Dictionary) -> void:
 	var id := xml.get_named_attribute_value_safe("id")
 	if not id.is_empty():
 		_anchors[id] = passages.size() + (1 if tag in BLOCKS and not state.text.strip_edges().is_empty() else 0)
 	if tag == "a" and xml.has_attribute("href"):
 		_links[passages.size()] = true
 
-func _chapter_element_end(tag: String, state: Dictionary) -> void:
+static func _chapter_element_end(tag: String, state: Dictionary) -> void:
 	if not state.skip.is_empty():
 		if tag == state.skip:
 			state.skip = ""
@@ -534,7 +534,7 @@ static func _spans_in(spans: Array, start: int, end: int) -> Array:
 			})
 	return visible
 
-func _add_text(raw: String) -> void:
+static func _add_text(raw: String) -> void:
 	var normalized := _space.sub(raw.replace("&nbsp;", " "), " ", true).strip_edges()
 	var parsed := _extract_ruby(normalized)
 	var text: String = parsed.text

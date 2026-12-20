@@ -51,7 +51,7 @@ static func _steps_row(options: Settings, parent: Control) -> void:
 static func _vertical_rows(options: Settings, parent: Control, spacing_row: HBoxContainer,
 		) -> Callable:
 	var vertical_allowed := func() -> bool:
-		return options.force_vertical or Main.reader.vertical_supported or not Main.reader.reading
+		return options.force_vertical or Main.reader.vertical_supported or not globals.reading
 	var vertical_ok := func() -> bool:
 		return options.vertical_text and vertical_allowed.call()
 	var vertical_toggle := Helpers._check_row(parent, "Vertical text (right to left)",
@@ -124,7 +124,7 @@ static func _reader_toggles(options: Settings, list: VBoxContainer) -> void:
 	Helpers._check_row(list, "Furigana", options.show_furigana, func(enabled: bool):
 		options.show_furigana = enabled
 		options._save_preferences()
-		if Main.reader.reading:
+		if globals.reading:
 			Main.reader._show_text(true)
 	)
 	Helpers._check_row(list, "Copy text to clipboard", options.auto_copy, func(enabled: bool):

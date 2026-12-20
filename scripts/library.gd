@@ -39,7 +39,7 @@ func setup_import(on_file: Callable, on_web_file: Callable) -> void:
 
 func _library() -> void:
 	Main.reader._clear()
-	Main.reader.passages.clear()
+	globals.passages.clear()
 	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Library", 32)
 	Helpers._button(header, "Settings", settings._settings.bind(_library))
@@ -225,8 +225,9 @@ func _config_selected(path: String) -> void:
 func _attach_config(text: String, folder: String) -> void:
 	var path := "user://" + config_target
 	var srt := FileAccess.file_exists(path + ".srt")
-	var book: Variant = SRT.new() if srt else EPUB.new()
-	if not book.read_book(path + (".srt" if srt else ".epub")):
+	var book: Variant = EPUB.new()
+	var parsed: bool = SRT.read_book(path + ".srt") if srt else book.read_book(path + ".epub")
+	if not parsed:
 		Helpers._message("Could not read this book.")
 		return
 	var storage := BookConfig.storage_path(config_target)
@@ -238,7 +239,7 @@ func _attach_config(text: String, folder: String) -> void:
 	info.set_value(section, "json", text)
 	info.set_value(section, "folder", folder)
 	var checker := BookConfig.new()
-	var error := checker.parse_layers(info, book.passages.size())
+	var error := checker.parse_layers(info, (SRT.passages if srt else book.passages).size())
 	if not error.is_empty():
 		Helpers._message(error)
 		return

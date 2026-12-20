@@ -1,19 +1,19 @@
 class_name SRT
 extends RefCounted
 
-var passages := PackedStringArray()
-var starts := PackedInt64Array()
-var ends := PackedInt64Array()
+static var passages := PackedStringArray()
+static var starts := PackedInt64Array()
+static var ends := PackedInt64Array()
 
-var chapter_starts := PackedInt32Array()
-var chapter_titles := PackedStringArray()
+static var chapter_starts := PackedInt32Array()
+static var chapter_titles := PackedStringArray()
 
-var _chapter_time := RegEx.create_from_string("\\s+-\\s+\\d{1,2}:\\d{2}:\\d{2}\\s*$")
+static var _chapter_time := RegEx.create_from_string("\\s+-\\s+\\d{1,2}:\\d{2}:\\d{2}\\s*$")
 
 # Audiobook chapter markers live in the M4B, not the SRT. Map each marker's
 # timestamp onto the first cue at or after it so saves and configs keep
 # using passage numbers.
-func read_audio_chapters(audio_path: String) -> void:
+static func read_audio_chapters(audio_path: String) -> void:
 	chapter_starts = PackedInt32Array()
 	chapter_titles = PackedStringArray()
 	if audio_path.is_empty() or not OS.has_feature("pc"):
@@ -32,7 +32,10 @@ func read_audio_chapters(audio_path: String) -> void:
 		chapter_starts.append(index)
 		chapter_titles.append(_chapter_time.sub(title, "", true).strip_edges())
 
-func read_book(path: String) -> bool:
+static func read_book(path: String) -> bool:
+	passages = PackedStringArray()
+	starts = PackedInt64Array()
+	ends = PackedInt64Array()
 	var source := FileAccess.get_file_as_string(path).replace("\r\n", "\n").replace("\r", "\n")
 	var stamp := "(\\d+):([0-5]\\d):([0-5]\\d)[,.](\\d{1,3})"
 	var timing := RegEx.create_from_string("^" + stamp + "\\s*-->\\s*" + stamp + "(?:\\s.*)?$")
