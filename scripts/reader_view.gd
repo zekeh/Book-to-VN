@@ -207,6 +207,8 @@ func _horizontal_text(box: VBoxContainer) -> void:
 
 func _ruby_items(start: int, end: int) -> Array:
 	var items := []
+	if not settings.show_furigana:
+		return items
 	var offset := 0
 	for index in range(start, end):
 		for annotation in reader.ruby_for(index):
@@ -301,7 +303,7 @@ func _fit_limit(first: int, limit: int, direction: int) -> int:
 			if reader.image_pages.has(boundary) or _scene_boundary(boundary):
 				return i
 		var passage := reader.passages[i]
-		has_ruby = has_ruby or not reader.ruby_for(i).is_empty()
+		has_ruby = has_ruby or (settings.show_furigana and not reader.ruby_for(i).is_empty())
 		var fits: bool
 		if vertical_page:
 			var breaks := vertical_page.column_breaks(passage, area.y)
@@ -397,7 +399,7 @@ func show_passage(chapter: int) -> String:
 		vertical_page.apply_style(line)
 		var annotations := []
 		for i in range(page_start, group_end):
-			annotations.append(reader.ruby_for(i))
+			annotations.append(reader.ruby_for(i) if settings.show_furigana else [])
 		vertical_page.show_passages(reader.passages.slice(page_start, group_end),
 			group_start - page_start, annotations)
 		return text

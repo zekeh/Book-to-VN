@@ -112,6 +112,12 @@ static func _reader_toggles(options: Settings, list: VBoxContainer, helpers: Hel
 		options.show_progress = enabled
 		options._save_preferences(helpers)
 	)
+	Helpers._check_row(list, "Furigana", options.show_furigana, func(enabled: bool):
+		options.show_furigana = enabled
+		options._save_preferences(helpers)
+		if helpers.reader.reading:
+			helpers.reader._show_text(true)
+	)
 	Helpers._check_row(list, "Copy text to clipboard", options.auto_copy, func(enabled: bool):
 		options.auto_copy = enabled
 		options._save_preferences(helpers)

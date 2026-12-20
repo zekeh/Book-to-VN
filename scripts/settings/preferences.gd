@@ -91,6 +91,7 @@ static func load_defaults(options: Settings, startup := false) -> void:
 		"passage_spacing": "space",
 		"music_track": "", "music_volume": 40, "voice_volume": 100, "background": "day.png",
 		"tts_enabled": false, "tts_voice": "", "tts_furigana": false,
+		"show_furigana": true,
 	}
 	var paths := ["res://defaults.ini"]
 	if OS.has_feature("pc") and not OS.has_feature("editor"):
@@ -203,6 +204,7 @@ static func save(options: Settings, helpers: Helpers) -> void:
 		"tts_enabled": options.tts_enabled,
 		"tts_voice": options.tts_voice,
 		"tts_furigana": options.tts_furigana,
+		"show_furigana": options.show_furigana,
 		"background": options.background,
 	}
 	for key in reader_values:

@@ -45,6 +45,7 @@ var tts_voice: String:
 			tts_voice = value
 			speech_changed.emit()
 var tts_furigana: bool
+var show_furigana: bool
 var windows_speech := preload("windows_speech.gd").new()
 var font_path := ""
 var default_font: Font
@@ -124,6 +125,7 @@ func _apply_preferences(values: Dictionary) -> void:
 	tts_enabled = values.tts_enabled
 	tts_voice = values.tts_voice
 	tts_furigana = values.tts_furigana
+	show_furigana = values.show_furigana
 	_play_music(values.music_track)
 
 func _set_music_volume(percent: int) -> void:
