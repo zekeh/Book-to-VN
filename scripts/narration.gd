@@ -55,11 +55,9 @@ func speak(text: String, voice: String, volume: int) -> void:
 	speaking = true
 	if voice.begins_with("sapi:"):
 		speech_backend = settings.windows_speech
-	else:
-		speech_backend = null
-	if speech_backend:
 		speech_backend.speak(text, voice, volume, generation)
 	else:
+		speech_backend = null
 		DisplayServer.tts_speak(text, voice, volume, 1.0, 1.0, generation)
 	if process_mode == Node.PROCESS_MODE_DISABLED:
 		pause_voice(true)

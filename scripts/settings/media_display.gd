@@ -59,6 +59,15 @@ static func _speech_options(options: Settings, list: VBoxContainer, helpers: Hel
 	var device_picker := _speech_picker(options, list)
 	device_picker.add_item("Automatic")
 	_add_voices(device_picker, voices, options.tts_voice)
+	var furigana := CheckBox.new()
+	furigana.text = "Read furigana instead of kanji"
+	furigana.button_pressed = options.tts_furigana
+	furigana.disabled = not options.tts_enabled
+	list.add_child(furigana)
+	furigana.toggled.connect(func(enabled: bool):
+		options.tts_furigana = enabled
+		options._save_preferences(helpers)
+	)
 	if OS.has_feature("windows"):
 		var target: WeakRef = weakref(device_picker)
 		var add_sapi := func():
@@ -73,6 +82,7 @@ static func _speech_options(options: Settings, list: VBoxContainer, helpers: Hel
 	toggle.toggled.connect(func(enabled: bool):
 		options.tts_enabled = enabled
 		device_picker.disabled = not enabled
+		furigana.disabled = not enabled
 		options._save_preferences(helpers)
 	)
 	device_picker.item_selected.connect(func(_index: int):

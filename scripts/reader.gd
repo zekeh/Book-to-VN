@@ -337,6 +337,17 @@ func open_book(id: String) -> void:
 			image_pages[index].append("config://" + str(index))
 	_resume_book(true)
 
+func _furigana_text(index: int) -> String:
+	var spans := ruby_for(index)
+	if spans.is_empty():
+		return passages[index]
+	var result := ""
+	var cursor := 0
+	for span in spans:
+		result += passages[index].substr(cursor, span.start - cursor) + span.reading
+		cursor = span.end
+	return result + passages[index].substr(cursor)
+
 func ruby_for(index: int) -> Array:
 	if not _furigana_done.has(index):
 		_furigana_done[index] = true
@@ -453,7 +464,11 @@ func _play_voice(continuous := false) -> void:
 		if request != narration.generation:
 			return
 	if audio_path.is_empty():
-		var text := "\n".join(passages.slice(view.group_start, view.group_end))
+		var lines := passages.slice(view.group_start, view.group_end)
+		if settings.tts_furigana:
+			for i in range(view.group_start, view.group_end):
+				lines[i - view.group_start] = _furigana_text(i)
+		var text := "\n".join(lines)
 		narration.speak(text, speech_voice, roundi(settings.voice_volume * percent / 100.0))
 	else:
 		_update_voice_range(true)
