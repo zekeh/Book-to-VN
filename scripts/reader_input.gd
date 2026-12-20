@@ -1,0 +1,98 @@
+extends RefCounted
+
+const TAP_SLOP := 10
+const BACK_TAP_FRACTION := Constants.BACK_TAP_FRACTION
+
+var reader: Reader
+var tap_start := Vector2.ZERO
+
+func _init(controller: Reader) -> void:
+	reader = controller
+
+func _turn_from_side(right: bool) -> void:
+	var right_to_left := Reader.View.vertical_active()
+	reader._turn(-1 if right == right_to_left else 1)
+
+func handle(event: InputEvent) -> void:
+	if not globals.reading or Helpers._dialog_open():
+		return
+	if reader.background_only and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		reader.get_viewport().set_input_as_handled()
+		if not event.pressed and not event.canceled:
+			reader.toggle_background()
+		return
+	if event is InputEventKey and event.pressed:
+		_key_input(event)
+
+func _key_input(event: InputEventKey) -> void:
+	if event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
+		return
+	var code: Key = KEY_ENTER if event.keycode == KEY_KP_ENTER else event.keycode
+	var action: Variant = settings.shortcuts.find_key(code)
+	if action == null:
+		return
+	# Consume shortcuts before focused buttons can also handle them.
+	reader.get_viewport().set_input_as_handled()
+	if _gate_action(event, action):
+		return
+	_shortcut(action)
+
+func _gate_action(event: InputEventKey, action: Variant) -> bool:
+	if event.echo:
+		return true
+	if reader.background_only:
+		reader.toggle_background()
+		return true
+	if reader.chapter_intro and action != "library":
+		reader._finish_intro()
+		return true
+	return false
+
+func _shortcut(action: String) -> void:
+	match action:
+		"left", "right":
+			_turn_from_side(action == "right")
+		"next", "next_alt":
+			reader._turn(1)
+		"back":
+			reader._turn(-1)
+		"hide":
+			reader.toggle_background()
+		"auto":
+			reader.playback.auto_button.button_pressed = not reader.playback.auto_button.button_pressed
+			reader.playback._toggle_autoplay()
+		"voice":
+			if reader.playback.has_voice():
+				reader.playback._toggle_voice()
+		"replay":
+			if reader.playback._line_voiced():
+				reader.playback._play_voice()
+		"chapters":
+			if not globals.chapter_titles.is_empty():
+				ReaderHelper.show_chapters(reader)
+		"saves":
+			ReaderHelper.show_slots(reader)
+		"settings":
+			settings._settings(reader._resume_book)
+		"library":
+			Main.library._library()
+
+func _tap(event: InputEvent, source: Control, forward_only := false) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		var point: Vector2 = source.get_global_transform() * event.position
+		if event.pressed:
+			tap_start = point
+		elif not event.canceled and tap_start.distance_to(point) < TAP_SLOP:
+			if forward_only or settings.tap_mode == Settings.TapMode.ADVANCE:
+				reader._turn(1)
+				return
+			reader._turn(_tap_direction())
+
+func _tap_direction() -> int:
+	# Use the whole reader, even when an illustration shares the text area.
+	var bounds := Main.page.get_global_rect()
+	var from_edge := tap_start.x - bounds.position.x
+	var follow_direction: bool = settings.tap_mode == Settings.TapMode.DIRECTION
+	if settings.tap_mode == Settings.TapMode.RIGHT or (follow_direction and Reader.View.vertical_active()):
+		from_edge = bounds.end.x - tap_start.x
+	return -1 if from_edge < bounds.size.x * BACK_TAP_FRACTION else 1

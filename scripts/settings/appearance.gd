@@ -1,5 +1,8 @@
 extends Constants
 
+const FONT_STEP := 2
+const FONT_BUTTON_WIDTH := 52
+
 static var _font_names: Dictionary[String, String] = {}
 
 static func _font_name(path: String) -> String:
@@ -94,14 +97,14 @@ static func _wire_font(options: Settings, picker: OptionButton,
 		options.apply_font(preview)
 		options._save_preferences()
 	)
-	for delta in [-2, 2]:
+	for delta in [-FONT_STEP, FONT_STEP]:
 		var button := Helpers._button(row, "A-" if delta < 0 else "A+", func():
 			options.font_size = clampi(options.font_size + delta, MIN_SIZE, MAX_SIZE)
 			size_label.text = "Font size: %d px" % options.font_size
 			options.apply_font(preview)
 			options._save_preferences()
 		)
-		button.custom_minimum_size.x = 52
+		button.custom_minimum_size.x = FONT_BUTTON_WIDTH
 	swatch.color_changed.connect(func(color: Color):
 		options._set_font_color(color)
 		options.apply_font(preview)

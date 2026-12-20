@@ -1,5 +1,7 @@
 extends Constants
 
+const SLIDER_HEIGHT := 40
+
 static func build_display(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Background")
 	var picker := Helpers._picker(list)
@@ -23,7 +25,7 @@ static func build_audio(options: Settings, list: VBoxContainer) -> void:
 	)
 	Helpers._label(list, "Background music")
 	if options.tracks.is_empty():
-		Helpers._label(list, "Add WAV, MP3 or OGG files to the music folder.", 16)
+		Helpers._label(list, "Add WAV, MP3 or OGG files to the music folder.", HINT_FONT_SIZE)
 		return
 	var picker := Helpers._picker(list)
 	picker.add_item("Off")
@@ -49,9 +51,9 @@ static func _speech_options(options: Settings, list: VBoxContainer) -> void:
 			func(_enabled: bool): pass)
 	toggle.disabled = voices.is_empty() and not OS.has_feature("windows")
 	if toggle.disabled:
-		Helpers._label(list, "No speech voices available on this device.", 16)
+		Helpers._label(list, "No speech voices available on this device.", HINT_FONT_SIZE)
 		return
-	Helpers._label(list, "Read passages that have no recorded audio.", 16)
+	Helpers._label(list, "Read passages that have no recorded audio.", HINT_FONT_SIZE)
 	var device_picker := _speech_picker(options, list)
 	device_picker.add_item("Automatic")
 	_add_voices(device_picker, voices, options.tts_voice)
@@ -113,11 +115,11 @@ static func _add_voices(picker: OptionButton, voices: Array, selected: String, s
 static func _volume_slider(list: VBoxContainer, title: String, initial: int, changed: Callable) -> void:
 	var caption := Helpers._label(list, "%s: %d%%" % [title, initial])
 	var volume := HSlider.new()
-	volume.max_value = 100
+	volume.max_value = VOLUME_MAX
 	volume.step = 1
 	volume.value = initial
 	volume.scrollable = false
-	volume.custom_minimum_size.y = 40
+	volume.custom_minimum_size.y = SLIDER_HEIGHT
 	volume.value_changed.connect(func(value: float):
 		changed.call(int(value))
 		caption.text = "%s: %d%%" % [title, int(value)]

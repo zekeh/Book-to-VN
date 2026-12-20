@@ -1,11 +1,16 @@
 extends Control
 
+const MIN_RUBY_SIZE := 8
+const RUBY_SCALE := 0.46
+const LAYOUT_FRAMES := 3
+const BASELINE_GAP := 0.12
+
 var label: Label
 var annotations := []
 var _warmup := 0
 
 static func font_size(base_size: int) -> int:
-	return maxi(8, roundi(base_size * 0.46))
+	return maxi(MIN_RUBY_SIZE, roundi(base_size * RUBY_SCALE))
 
 static func reserve_height(base_size: int) -> int:
 	return font_size(base_size) + 2
@@ -24,7 +29,7 @@ func configure(target: Label, items: Array) -> void:
 		label.resized.connect(_invalidate)
 
 func _invalidate() -> void:
-	_warmup = 3
+	_warmup = LAYOUT_FRAMES
 	set_process(true)
 	queue_redraw()
 
@@ -72,8 +77,8 @@ func _draw_reading(segment: Dictionary, reading: String, font: Font, ruby_size: 
 		color: Color, outline_size: int, outline_color: Color) -> void:
 	var width: float = font.get_string_size(reading, HORIZONTAL_ALIGNMENT_LEFT, -1, ruby_size).x
 	var center: float = (segment.left + segment.right) / 2.0
-	var position := Vector2(center - width / 2.0, segment.y - maxf(1.0, ruby_size * 0.12))
+	var baseline := Vector2(center - width / 2.0, segment.y - maxf(1.0, ruby_size * BASELINE_GAP))
 	if outline_size > 0:
-		draw_string_outline(font, position, reading, HORIZONTAL_ALIGNMENT_LEFT, -1,
+		draw_string_outline(font, baseline, reading, HORIZONTAL_ALIGNMENT_LEFT, -1,
 			ruby_size, maxi(1, outline_size / 2), outline_color)
-	draw_string(font, position, reading, HORIZONTAL_ALIGNMENT_LEFT, -1, ruby_size, color)
+	draw_string(font, baseline, reading, HORIZONTAL_ALIGNMENT_LEFT, -1, ruby_size, color)

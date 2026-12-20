@@ -1,6 +1,8 @@
 class_name Animated
 extends RefCounted
 
+const DEFAULT_FRAME_MS := 100
+
 # Animated images are decoded to PNG frames once and cached in user://.
 var frames: Array[Texture2D] = []
 var durations := PackedInt32Array()
@@ -53,7 +55,7 @@ static func _gif(path: String) -> Animated:
 		if not image or image.is_empty():
 			return null
 		anim.frames.append(ImageTexture.create_from_image(image))
-		anim.durations.append(decoded.durations[i] if i < decoded.durations.size() else 100)
+		anim.durations.append(decoded.durations[i] if i < decoded.durations.size() else DEFAULT_FRAME_MS)
 	return anim
 
 static func _gif_frames(source: String, dir: String) -> Dictionary:
@@ -103,7 +105,7 @@ static func _gif_decode(source: String, dir: String, meta: String, signature: St
 		# ffprobe counts packets differently on some builds; keep timing usable.
 		delays.clear()
 		for i in count:
-			delays.append(100)
+			delays.append(DEFAULT_FRAME_MS)
 	_gif_save_meta(meta, signature, count, delays)
 	return {"count": count, "durations": delays}
 
@@ -126,5 +128,5 @@ static func _gif_durations(source: String) -> PackedInt32Array:
 	for line in str(probe_output[0] if probe_output.size() else "").split("\n"):
 		var seconds: float = line.strip_edges().to_float()
 		if seconds > 0:
-			delays.append(roundi(seconds * 1000.0))
+			delays.append(roundi(seconds * Constants.MSEC_PER_SEC))
 	return delays

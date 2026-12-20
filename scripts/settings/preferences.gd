@@ -1,86 +1,6 @@
 extends Constants
 
-static func _read_directories(options: Settings, config: ConfigFile) -> void:
-	for key in options.directories:
-		var value: Variant = config.get_value("directories", key, "")
-		if not value is String or value.strip_edges().is_empty():
-			continue
-		var path := _dir_path(value.strip_edges())
-		if DirAccess.dir_exists_absolute(path):
-			options.directories[key] = path.simplify_path()
-		else:
-			push_warning("Missing %s directory: %s. Using %s." % [key, path, options.directories[key]])
-
-static func _dir_path(value: String) -> String:
-	var path: String = value.replace("\\", "/")
-	if path.is_absolute_path():
-		return path
-	var base := "res://"
-	if OS.has_feature("pc"):
-		base = ProjectSettings.globalize_path("res://") if OS.has_feature("editor") \
-			else OS.get_executable_path().get_base_dir()
-	return base.path_join(path)
-
-static func _assets(folder: String, extensions: Array) -> PackedStringArray:
-	var result := PackedStringArray()
-	var dirs := [folder]
-	if folder.begins_with("res://"):
-		# ResourceLoader only lists imported resources; GIFs and other
-		# runtime-decoded files never get .import files, so scan the
-		# real directory as well.
-		dirs.append(ProjectSettings.globalize_path(folder))
-	for dir in dirs:
-		if not DirAccess.dir_exists_absolute(dir):
-			continue
-		var imported: bool = dir == folder and dir.begins_with("res://")
-		var files := ResourceLoader.list_directory(dir) if imported else DirAccess.get_files_at(dir)
-		for file in files:
-			if file.get_extension().to_lower() in extensions and file not in result:
-				result.append(file)
-	result.sort()
-	return result
-
-static func _system_fonts() -> PackedStringArray:
-	var roots := PackedStringArray()
-	var home := OS.get_environment("HOME")
-	if OS.has_feature("windows"):
-		roots.append("C:/Windows/Fonts")
-		var local := OS.get_environment("LOCALAPPDATA")
-		if not local.is_empty():
-			roots.append(local.replace("\\", "/").path_join("Microsoft/Windows/Fonts"))
-	elif OS.has_feature("macos"):
-		roots.append_array(["/System/Library/Fonts", "/Library/Fonts"])
-		if not home.is_empty():
-			roots.append(home.path_join("Library/Fonts"))
-	else:
-		roots.append_array(["/usr/share/fonts", "/usr/local/share/fonts"])
-		if not home.is_empty():
-			roots.append_array([home.path_join(".local/share/fonts"), home.path_join(".fonts")])
-	var result := PackedStringArray()
-	for root in roots:
-		_scan_fonts(root, result, 0)
-	var sorted := Array(result)
-	sorted.sort_custom(func(a: String, b: String) -> bool:
-		return a.get_file().get_basename().to_lower() < b.get_file().get_basename().to_lower())
-	return PackedStringArray(sorted)
-
-static func _scan_fonts(dir_path: String, result: PackedStringArray, depth: int) -> void:
-	if depth > 4 or result.size() > 2000 or not DirAccess.dir_exists_absolute(dir_path):
-		return
-	for file in DirAccess.get_files_at(dir_path):
-		if file.get_extension().to_lower() in ["ttf", "otf", "ttc", "otc", "woff", "woff2"]:
-			result.append(dir_path.path_join(file))
-	for sub in DirAccess.get_directories_at(dir_path):
-		_scan_fonts(dir_path.path_join(sub), result, depth + 1)
-
-static func _discover_assets(options: Settings) -> void:
-	options.backgrounds = _assets(options.directories.backgrounds, Constants.IMAGE_TYPES)
-	options.tracks = _assets(options.directories.music, Constants.AUDIO_TYPES)
-	for file in _assets(options.directories.fonts, FONT_TYPES):
-		options.fonts.append(options.directories.fonts.path_join(file))
-	for path in _system_fonts():
-		if path not in options.fonts:
-			options.fonts.append(path)
+const Assets = preload("assets.gd")
 
 static func _default_values() -> Dictionary:
 	# Built-in fallback values also define the expected types for both config files.
@@ -90,10 +10,10 @@ static func _default_values() -> Dictionary:
 		"auto_copy": false, "show_progress": true, "separate_images": false,
 		"autoplay": false, "characters_per_hour": DEFAULT_READING_SPEED,
 		"blur_images": false,
-		"nvl_mode": false, "adv_fill": false, "nvl_fill": true, "nvl_step": 3, "vertical_text": false,
+		"nvl_mode": false, "adv_fill": false, "nvl_fill": true, "nvl_step": DEFAULT_NVL_STEP, "vertical_text": false,
 		"force_vertical": false,
 		"passage_spacing": "space",
-		"music_track": "", "music_volume": 40, "voice_volume": 100, "background": "day.png",
+		"music_track": "", "music_volume": DEFAULT_MUSIC_VOLUME, "voice_volume": VOLUME_MAX, "background": "day.png",
 		"tts_enabled": false, "tts_voice": "", "tts_furigana": false,
 		"show_furigana": true,
 	}
@@ -111,11 +31,11 @@ static func load_defaults(options: Settings, startup := false) -> void:
 		if config.load(path) == OK:
 			configs.append(config)
 			if startup:
-				_read_directories(options, config)
+				Assets.read_directories(options, config)
 		else:
 			push_warning("Could not read %s; using fallback settings." % path)
 	if startup:
-		_discover_assets(options)
+		Assets.discover(options)
 	for config in configs:
 		merge(options, options.defaults, config)
 
@@ -147,7 +67,7 @@ static func _clean_value(options: Settings, key: String, value: Variant) -> Vari
 			if value != "" and value not in options.tracks:
 				return null
 		"music_volume", "voice_volume":
-			return clampi(value, 0, 100)
+			return clampi(value, 0, VOLUME_MAX)
 		"font":
 			return _clean_font(options, value)
 		"window_size":

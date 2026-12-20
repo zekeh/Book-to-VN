@@ -1,5 +1,9 @@
 extends Constants
 
+const STEP_PICKER_WIDTH := 170
+const SPACING_PICKER_WIDTH := 130
+const SPEED_STEP := 1000
+
 static func build(options: Settings, list: VBoxContainer) -> void:
 	var parts := _reading_style(options, list)
 	var style: OptionButton = parts[0]
@@ -36,7 +40,7 @@ static func _reading_style(options: Settings, list: VBoxContainer) -> Array:
 static func _steps_row(options: Settings, parent: Control) -> void:
 	var step_row := Helpers._row(parent)
 	Helpers._label(step_row, "Passages per click")
-	var steps := Helpers._picker(step_row, 170)
+	var steps := Helpers._picker(step_row, STEP_PICKER_WIDTH)
 	steps.add_item("Fill page")
 	for count in NVL_STEPS:
 		steps.add_item(str(count))
@@ -51,7 +55,7 @@ static func _steps_row(options: Settings, parent: Control) -> void:
 static func _vertical_rows(options: Settings, parent: Control, spacing_row: HBoxContainer,
 		) -> Callable:
 	var vertical_allowed := func() -> bool:
-		return options.force_vertical or Main.reader.vertical_supported or not globals.reading
+		return options.force_vertical or Reader.vertical_supported or not globals.reading
 	var vertical_ok := func() -> bool:
 		return options.vertical_text and vertical_allowed.call()
 	var vertical_toggle := Helpers._check_row(parent, "Vertical text (right to left)",
@@ -78,7 +82,7 @@ static func _vertical_rows(options: Settings, parent: Control, spacing_row: HBox
 static func _passage_spacing(options: Settings, list: VBoxContainer) -> HBoxContainer:
 	var spacing_row := Helpers._row(list)
 	Helpers._label(spacing_row, "Passage spacing")
-	var spacing := Helpers._picker(spacing_row, 130)
+	var spacing := Helpers._picker(spacing_row, SPACING_PICKER_WIDTH)
 	spacing.add_item("Space")
 	spacing.add_item("New line")
 	spacing.select(1 if options.passage_spacing == "newline" else 0)
@@ -97,7 +101,7 @@ static func build_autoplay(options: Settings, list: VBoxContainer) -> void:
 	var speed := SpinBox.new()
 	speed.min_value = 1
 	speed.max_value = MAX_READING_SPEED
-	speed.custom_arrow_step = 1000
+	speed.custom_arrow_step = SPEED_STEP
 	speed.value = options.characters_per_hour
 	speed.custom_minimum_size.y = Constants.MIN_Y_SIZE
 	speed.value_changed.connect(func(value: float):

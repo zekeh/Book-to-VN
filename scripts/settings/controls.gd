@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const KEY_WIDTH := 124
+
 const NAMES := {
 	"left": "Turn left", "right": "Turn right", "next": "Next passage",
 	"next_alt": "Next (alternate)", "back": "Previous passage", "hide": "Hide interface",
@@ -17,7 +19,7 @@ var tap_hint: Label
 
 func build(owner_settings: Settings) -> void:
 	options = owner_settings
-	add_theme_constant_override("separation", 8)
+	add_theme_constant_override("separation", Constants.ROW_GAP)
 	set_process_input(false)
 	_tap_controls()
 	_key_rows()
@@ -27,7 +29,7 @@ func _tap_controls() -> void:
 	var header := Helpers._row(self)
 	Helpers._label(header, "Click or tap")
 	var reset := Helpers._button(header, "Reset controls", _reset)
-	reset.add_theme_font_size_override("font_size", 16)
+	reset.add_theme_font_size_override("font_size", Constants.HINT_FONT_SIZE)
 	taps = Helpers._picker(self)
 	for mode in Settings.TAP_MODES:
 		taps.add_item(mode)
@@ -37,20 +39,21 @@ func _tap_controls() -> void:
 		_update_hint()
 		options._save_preferences()
 	)
-	tap_hint = Helpers._label(self, "", 16)
+	tap_hint = Helpers._label(self, "", Constants.HINT_FONT_SIZE)
 	_update_hint()
 
 func _key_rows() -> void:
 	add_child(HSeparator.new())
-	Helpers._label(self, "Keyboard", 22)
-	Helpers._label(self, "Select a key, then press its replacement. Left and right reverse in vertical NVL.", 16)
+	Helpers._label(self, "Keyboard", Constants.SECTION_FONT_SIZE)
+	Helpers._label(self,
+		"Select a key, then press its replacement. Left and right reverse in vertical NVL.", Constants.HINT_FONT_SIZE)
 	for action in NAMES:
 		var row := Helpers._row(self)
-		Helpers._label(row, NAMES[action], 18)
+		Helpers._label(row, NAMES[action], Constants.BUTTON_FONT_SIZE)
 		var button := Helpers._button(row, "", _listen.bind(action))
-		button.custom_minimum_size.x = 124
+		button.custom_minimum_size.x = KEY_WIDTH
 		button.clip_text = true
-		button.add_theme_font_size_override("font_size", 17)
+		button.add_theme_font_size_override("font_size", Constants.SMALL_FONT_SIZE)
 		buttons[action] = button
 	swap.title = "Key already assigned"
 	swap.ok_button_text = "Swap"
@@ -62,7 +65,8 @@ func _update_hint() -> void:
 	if options.tap_mode == Settings.TapMode.ADVANCE:
 		tap_hint.text = "Tap anywhere to advance. Use the Back button to go back."
 	else:
-		tap_hint.text = "The back zone covers 20% of the page. ADV dialogue always advances."
+		var back_percent := roundi(Constants.BACK_TAP_FRACTION * Constants.PERCENT_SCALE)
+		tap_hint.text = "The back zone covers %d%% of the page. ADV dialogue always advances." % back_percent
 
 func _stop() -> void:
 	set_process_input(false)

@@ -1,6 +1,20 @@
 class_name ReaderHelper
 extends Constants
 
+const MENU_TITLE_SIZE := 30
+const SAVE_SLOTS := 3
+const COMPACT_FOOTER := 400
+const COMPACT_HEADER := 420
+const FULL_HEADER := 540
+const COMPACT_GAP := 3
+const COMPACT_FONT_SIZE := 14
+const CHAPTER_BUTTON_SIZE := 19
+const INTRO_INSET := 0.08
+const INTRO_COLUMNS := 24
+const FADE_IN := 0.2
+const FADE_OUT := 0.3
+const MIN_COUNTER_SIZE := 10
+
 static func _animated_view() -> AnimatedView:
 	var view := AnimatedView.new()
 	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -24,24 +38,25 @@ static func _floor_boundary(marks, index: int) -> int:
 	return marks[hit - 1] if hit > 0 else 0
 
 static func _size_footer(bottom: HBoxContainer) -> void:
-	_size_row(bottom, bottom.get_viewport_rect().size.x < 400, 18)
+	_size_row(bottom, bottom.get_viewport_rect().size.x < COMPACT_FOOTER, BUTTON_FONT_SIZE)
 
 static func _size_header(top: HBoxContainer) -> void:
-	_size_row(top, Main.page.size.x < 420, 18 if Main.page.size.x < 540 else FONT_SIZE)
+	var width := Main.page.size.x
+	_size_row(top, width < COMPACT_HEADER, BUTTON_FONT_SIZE if width < FULL_HEADER else FONT_SIZE)
 
 static func _size_row(row: HBoxContainer, compact: bool, pixels: int) -> void:
-	row.add_theme_constant_override("separation", 3 if compact else 8)
+	row.add_theme_constant_override("separation", COMPACT_GAP if compact else ROW_GAP)
 	for child in row.get_children():
-		child.add_theme_font_size_override("font_size", 14 if compact else pixels)
+		child.add_theme_font_size_override("font_size", COMPACT_FONT_SIZE if compact else pixels)
 
-static func _load_epub(book: EPUB) -> void:
-	globals.image_pages = book.image_pages
-	globals.ruby_pages = book.ruby_pages
-	globals.chapter_starts = book.chapter_starts
-	globals.chapter_titles = book.chapter_titles
-	globals.contents_starts = book.contents_starts
-	globals.contents_ends = book.contents_ends
-	globals.chapter_end = book.chapter_end
+static func _load_epub() -> void:
+	globals.image_pages = EPUB.image_pages
+	globals.ruby_pages = EPUB.ruby_pages
+	globals.chapter_starts = EPUB.chapter_starts
+	globals.chapter_titles = EPUB.chapter_titles
+	globals.contents_starts = EPUB.contents_starts
+	globals.contents_ends = EPUB.contents_ends
+	globals.chapter_end = EPUB.chapter_end
 
 static func _apply_book_config(id: String) -> void:
 	globals.config = BookConfig.new()
@@ -60,3 +75,124 @@ static func _apply_book_config(id: String) -> void:
 			if not globals.image_pages.has(index):
 				globals.image_pages[index] = []
 			globals.image_pages[index].append("config://" + str(index))
+
+static func image_count(index: int) -> int:
+	if not globals.image_pages.has(index):
+		return 0
+	# Only the last image at an anchor can share the following text page.
+	# Earlier images and those after the final passage need their own turns.
+	var inline_count := 1 if not settings.separate_images and index < globals.passages.size() else 0
+	return globals.image_pages[index].size() - inline_count
+
+static func skip_contents(index: int, backward := false) -> int:
+	var pos := globals.contents_starts.bsearch(index, false) - 1
+	while pos >= 0 and index >= globals.contents_starts[pos] and index < globals.contents_ends[pos]:
+		if backward:
+			index = globals.contents_starts[pos] - 1
+			pos -= 1
+		else:
+			index = globals.contents_ends[pos]
+			pos += 1
+			if pos == globals.contents_starts.size():
+				break
+	return index
+
+static func _load_srt(audio_path: String) -> void:
+	globals.image_pages.clear()
+	globals.ruby_pages.clear()
+	globals.contents_starts.clear()
+	globals.contents_ends.clear()
+	globals.chapter_end = globals.passages.size()
+	SRT.read_audio_chapters(audio_path)
+	globals.chapter_titles = SRT.chapter_titles
+	globals.chapter_starts = PackedInt32Array([0]) if globals.chapter_titles.is_empty() else SRT.chapter_starts
+
+static func show_chapters(reader: Reader) -> void:
+	reader._clear()
+	var header := Helpers._row(Main.page)
+	Helpers._label(header, "Chapters", MENU_TITLE_SIZE)
+	Helpers._button(header, "Return", reader.view.build)
+	var list := Helpers._list(Main.page)
+	var current := globals.chapter_starts.bsearch(globals.position_index, false) - 1
+	for i in globals.chapter_starts.size():
+		var active := i == current and globals.position_index < globals.chapter_end
+		var label := globals.chapter_titles[i] if not globals.chapter_titles[i].is_empty() else "Chapter %d" % (i + 1)
+		var button := Helpers._button(list, label, reader._load_slot.bind(globals.chapter_starts[i]), active)
+		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		button.add_theme_font_size_override("font_size", CHAPTER_BUTTON_SIZE)
+		if active:
+			(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
+
+static func show_slots(reader: Reader) -> void:
+	reader._clear()
+	var header := Helpers._row(Main.page)
+	Helpers._label(header, "Saves", MENU_TITLE_SIZE)
+	Helpers._button(header, "Return", reader.view.build)
+	var list := Helpers._list(Main.page)
+	for i in range(1, SAVE_SLOTS + 1):
+		var slot := str(i)
+		var saved: int = globals.state.get_value("saves", slot, -1)
+		var row := Helpers._row(list)
+		var caption := "Empty" if saved < 0 else str(saved + 1)
+		if globals.state.get_value("images", slot, -1) >= 0:
+			caption = "Image"
+		Helpers._button(row, "Slot %s : %s" % [slot, caption], reader._load_slot.bind(saved, slot)).disabled = saved < 0
+		Helpers._button(row, "Save" if saved < 0 else "Overwrite", reader._store_slot.bind(slot), true)
+	Helpers._button(list, "Read from start", reader._load_slot.bind(0))
+
+static func show_chapter_intro(chapter: int, finish: Callable) -> Control:
+	var cover := Button.new()
+	cover.focus_mode = Control.FOCUS_NONE
+	cover.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var veil := StyleBoxFlat.new()
+	veil.bg_color = Color("10192ccd")
+	for state in ["normal", "hover", "pressed"]:
+		cover.add_theme_stylebox_override(state, veil)
+	Main.instance.add_child(cover)
+	cover.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var caption := globals.chapter_titles[chapter]
+	if caption.is_empty():
+		caption = "Chapter %d" % (chapter + 1)
+	cover.accessibility_name = caption
+	_intro_label(cover, caption)
+	cover.pressed.connect(finish)
+	_intro_fade(cover, finish)
+	return cover
+
+static func _intro_label(cover: Button, caption: String) -> void:
+	var label := Helpers._label(cover, caption)
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.add_theme_font_override("font", globals.config.style_for(globals.position_index)
+		.get("font", settings.reader_font))
+	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	label.anchor_left = INTRO_INSET
+	label.anchor_right = 1.0 - INTRO_INSET
+	var resize := func():
+		label.add_theme_font_size_override("font_size", clampi(int(cover.size.x / INTRO_COLUMNS), FONT_SIZE, MAX_SIZE))
+	cover.resized.connect(resize)
+	resize.call()
+
+static func _intro_fade(cover: Button, finish: Callable) -> void:
+	var fade := cover.create_tween()
+	cover.modulate.a = 0
+	fade.tween_property(cover, "modulate:a", 1.0, FADE_IN)
+	fade.tween_interval(CHAPTER_INTRO_SECONDS - FADE_IN - FADE_OUT)
+	fade.tween_property(cover, "modulate:a", 0.0, FADE_OUT)
+	fade.tween_callback(finish)
+
+static func _layout_counter(counter: Control, label: Label) -> void:
+	# Reserve the widest position once per layout, keeping the slash stationary.
+	var font := label.get_theme_font("font")
+	var total := str(globals.passages.size())
+	var probe := "8".repeat(total.length()) + " / " + total
+	var pixels := SMALL_FONT_SIZE
+	var width := font.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	while pixels > MIN_COUNTER_SIZE and width > counter.size.x:
+		pixels -= 1
+		width = font.get_string_size(probe, HORIZONTAL_ALIGNMENT_LEFT, -1, pixels).x
+	label.add_theme_font_size_override("font_size", pixels)
+	label.size = Vector2(ceilf(width), counter.size.y)
+	label.position = Vector2(floorf((counter.size.x - width) / 2), 0)

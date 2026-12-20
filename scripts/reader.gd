@@ -2,8 +2,11 @@ class_name Reader
 extends Node
 
 const View = preload("reader_view.gd")
-const BACK_TAP_FRACTION := Constants.BACK_TAP_FRACTION
+const Playback = preload("reader_playback.gd")
+const ReaderInput = preload("reader_input.gd")
 
+var playback: Playback
+var controls: ReaderInput
 var view: View
 var book_id := ""
 var scene_background := AnimatedView.new()
@@ -11,13 +14,6 @@ var scene_music := AudioStreamPlayer.new()
 var current_background := ""
 var current_music := ""
 var subtitles := false
-var audio_path := ""
-var speech_voice := ""
-var narration := preload("narration.gd").new()
-var voice_toggle: Button
-var replay: Button
-var auto_button: Button
-var auto_timer := Timer.new()
 var chapter_label: Label
 static var vertical_supported := true
 static var _cjk := RegEx.create_from_string("[\\x{3000}-\\x{303F}\\x{3040}-\\x{30FF}\\x{3400}-\\x{4DBF}" \
@@ -28,18 +24,16 @@ var background_only := false
 var progress: Label
 var next: Button
 var scroll: ScrollContainer
-var tap_start := Vector2.ZERO
 
 func _init() -> void:
 	view = View.new(self)
 	add_child(scene_music)
 	scene_music.finished.connect(scene_music.play)
-	add_child(narration)
-	narration.decode_failed.connect(_voice_failed)
-	narration.passage_finished.connect(_auto_advance)
-	auto_timer.one_shot = true
-	auto_timer.timeout.connect(_auto_advance)
-	add_child(auto_timer)
+	playback = Playback.new(self)
+	controls = ReaderInput.new(self)
+
+func _input(event: InputEvent) -> void:
+	controls.handle(event)
 
 func attach_background(parent: Control) -> void:
 	scene_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -48,135 +42,20 @@ func attach_background(parent: Control) -> void:
 	parent.add_child(scene_background)
 	scene_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
-func _toggle_autoplay() -> void:
-	settings.autoplay = auto_button.button_pressed
-	auto_button.text = "Auto: On" if settings.autoplay else "Auto: Off"
-	settings._save_preferences()
-	_schedule_autoplay()
-	if _line_voiced() and narration.want_active and not narration.completed:
-		_update_voice_range()
-	elif settings.autoplay and _line_voiced() and narration.completed:
-		_play_voice()
-
-func _schedule_autoplay() -> void:
-	auto_timer.stop()
-	if not globals.reading or not settings.autoplay or _line_voiced() or _at_end():
-		return
-	if globals.image_index >= 0:
-		auto_timer.start(5.0)
-		return
-	# Count only the new passages, not NVL history or layout separators.
-	var characters := 0
-	for i in range(view.group_start, view.group_end):
-		characters += globals.passages[i].replace("\n", "").length()
-	auto_timer.start(maxi(1, characters) * 3600.0 / settings.characters_per_hour)
-
-func _auto_advance() -> void:
-	if globals.reading and not background_only and settings.autoplay and not _at_end() and not Helpers._dialog_open():
-		_turn(1, true)
-
 func toggle_background() -> void:
 	if not globals.reading or chapter_intro:
 		return
 	background_only = not background_only
 	Main.page.visible = not background_only
-	auto_timer.paused = background_only
+	playback.auto_timer.paused = background_only
 	# Pause both active audio and the decoder's handoff to the next clip.
-	narration.pause_voice(background_only)
-
-func _turn_from_side(right: bool) -> void:
-	var right_to_left: bool = view.vertical_active()
-	_turn(-1 if right == right_to_left else 1)
-
-func _input(event: InputEvent) -> void:
-	if not globals.reading or Helpers._dialog_open():
-		return
-	if background_only and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		get_viewport().set_input_as_handled()
-		if not event.pressed and not event.canceled:
-			toggle_background()
-		return
-	if event is InputEventKey and event.pressed:
-		_key_input(event)
-
-func _key_input(event: InputEventKey) -> void:
-	if event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
-		return
-	var code: Key = KEY_ENTER if event.keycode == KEY_KP_ENTER else event.keycode
-	var action: Variant = settings.shortcuts.find_key(code)
-	if action == null:
-		return
-	# Consume shortcuts before focused buttons can also handle them.
-	get_viewport().set_input_as_handled()
-	if _gate_action(event, action):
-		return
-	_shortcut(action)
-
-func _gate_action(event: InputEventKey, action: Variant) -> bool:
-	if event.echo:
-		return true
-	if background_only:
-		toggle_background()
-		return true
-	if chapter_intro and action != "library":
-		_finish_intro()
-		return true
-	return false
-
-func _shortcut(action: String) -> void:
-	match action:
-		"left", "right":
-			_turn_from_side(action == "right")
-		"next", "next_alt":
-			_turn(1)
-		"back":
-			_turn(-1)
-		"hide":
-			toggle_background()
-		"auto":
-			auto_button.button_pressed = not auto_button.button_pressed
-			_toggle_autoplay()
-		"voice":
-			if has_voice():
-				_toggle_voice()
-		"replay":
-			if _line_voiced():
-				_play_voice()
-		"chapters":
-			if not globals.chapter_titles.is_empty():
-				_chapters()
-		"saves":
-			_slots()
-		"settings":
-			settings._settings(_resume_book)
-		"library":
-			Main.library._library()
-
-static func image_count(index: int) -> int:
-	if not globals.image_pages.has(index):
-		return 0
-	# Only the last image at an anchor can share the following text page.
-	# Earlier images and those after the final passage need their own turns.
-	var inline_count := 1 if not settings.separate_images and index < globals.passages.size() else 0
-	return globals.image_pages[index].size() - inline_count
-
-static func skip_contents(index: int, backward := false) -> int:
-	var pos := globals.contents_starts.bsearch(index, false) - 1
-	while pos >= 0 and index >= globals.contents_starts[pos] and index < globals.contents_ends[pos]:
-		if backward:
-			index = globals.contents_starts[pos] - 1
-			pos -= 1
-		else:
-			index = globals.contents_ends[pos]
-			pos += 1
-			if pos == globals.contents_starts.size():
-				break
-	return index
+	playback.narration.pause_voice(background_only)
 
 func _at_end() -> bool:
+	var total := globals.passages.size()
 	if globals.image_index >= 0:
-		return globals.position_index == globals.passages.size() and globals.image_index + 1 == image_count(globals.position_index)
-	return skip_contents(view.group_end) == globals.passages.size() and image_count(globals.passages.size()) == 0
+		return globals.position_index == total and globals.image_index + 1 == ReaderHelper.image_count(globals.position_index)
+	return ReaderHelper.skip_contents(view.group_end) == total and ReaderHelper.image_count(total) == 0
 
 func _turn(delta: int, automatic := false) -> void:
 	if chapter_intro:
@@ -196,26 +75,26 @@ func _turn_forward() -> bool:
 		if globals.state.has_section_key("book", "spoken_line"):
 			globals.state.erase_section_key("book", "spoken_line")
 		globals.position_index = 0
-		globals.image_index = 0 if image_count(0) else -1
+		globals.image_index = 0 if ReaderHelper.image_count(0) else -1
 		_save("resume")
 		Main.library._library()
 		return false
 	if globals.image_index >= 0:
 		globals.image_index += 1
-		if globals.image_index >= image_count(globals.position_index):
+		if globals.image_index >= ReaderHelper.image_count(globals.position_index):
 			globals.image_index = -1
 	else:
 		globals.position_index = view.next_position()
-		globals.image_index = 0 if image_count(globals.position_index) else -1
+		globals.image_index = 0 if ReaderHelper.image_count(globals.position_index) else -1
 	return true
 
 func _turn_backward() -> bool:
 	if globals.image_index > 0:
 		globals.image_index -= 1
-	elif globals.image_index == -1 and image_count(view.group_start):
+	elif globals.image_index == -1 and ReaderHelper.image_count(view.group_start):
 		globals.position_index = view.group_start
-		globals.image_index = image_count(globals.position_index) - 1
-	elif skip_contents(view.group_start - 1, true) >= 0:
+		globals.image_index = ReaderHelper.image_count(globals.position_index) - 1
+	elif ReaderHelper.skip_contents(view.group_start - 1, true) >= 0:
 		globals.position_index = view.previous_position()
 		globals.image_index = -1
 	else:
@@ -226,12 +105,12 @@ func _present_page(allow_intro: bool, continuous := false) -> void:
 	if allow_intro and globals.image_index < 0 and not globals.chapter_titles.is_empty():
 		var chapter := globals.chapter_starts.bsearch(globals.position_index)
 		if chapter < globals.chapter_starts.size() and globals.chapter_starts[chapter] == globals.position_index:
-			auto_timer.stop()
-			narration.cancel()
+			playback.auto_timer.stop()
+			playback.narration.cancel()
 			_apply_scene(globals.config.lines.get(globals.position_index, {}))
 			_save("resume")
 			Main.page.hide()
-			chapter_intro = view.show_chapter_intro(chapter)
+			chapter_intro = ReaderHelper.show_chapter_intro(chapter, _finish_intro)
 			return
 	_show_text(false, continuous)
 
@@ -247,38 +126,11 @@ func _finish_intro() -> void:
 		_remove_intro()
 		_show_text()
 
-func _tap(event: InputEvent, source: Control, forward_only := false) -> void:
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		var point: Vector2 = source.get_global_transform() * event.position
-		if event.pressed:
-			tap_start = point
-		elif not event.canceled and tap_start.distance_to(point) < 10:
-			if forward_only or settings.tap_mode == Settings.TapMode.ADVANCE:
-				_turn(1)
-				return
-			_turn(_tap_direction())
-
-func _tap_direction() -> int:
-	# Use the whole reader, even when an illustration shares the text area.
-	var bounds := Main.page.get_global_rect()
-	var from_edge := tap_start.x - bounds.position.x
-	var follow_direction: bool = settings.tap_mode == Settings.TapMode.DIRECTION
-	if settings.tap_mode == Settings.TapMode.RIGHT or (follow_direction and view.vertical_active()):
-		from_edge = bounds.end.x - tap_start.x
-	return -1 if from_edge < bounds.size.x * BACK_TAP_FRACTION else 1
-
 static func _supports_vertical() -> bool:
 	for text in globals.passages:
 		if _cjk.search(text):
 			return true
 	return false
-
-func has_voice() -> bool:
-	return not audio_path.is_empty() or globals.config.has_voice or not speech_voice.is_empty()
-
-func _line_voiced() -> bool:
-	return globals.voiced and globals.image_index < 0 and (not audio_path.is_empty() or not speech_voice.is_empty() \
-			or globals.config.lines.get(view.group_start, {}).has("voice"))
 
 func _apply_scene(line: Dictionary) -> void:
 	var background: String = line.get("background", "")
@@ -289,56 +141,35 @@ func _apply_scene(line: Dictionary) -> void:
 	if track != current_music:
 		current_music = track
 		scene_music.stop()
-		scene_music.stream = BookConfig.audio(track) if track else null
+		scene_music.stream = BookConfig.Assets.audio(track) if track else null
 		settings.music.stream_paused = scene_music.stream != null
 		if scene_music.stream:
-			scene_music.volume_linear = settings.music_volume / 100.0
+			scene_music.volume_linear = settings.music_volume / float(Constants.VOLUME_MAX)
 			scene_music.play()
 
 func open_book(id: String) -> void:
-	globals.state = ConfigFile.new()
+	var state := ConfigFile.new()
 	var path := "user://" + id
 	var is_srt := FileAccess.file_exists(path + ".srt")
-	var book: Variant = EPUB.new()
-	var parsed: bool = false
-	if globals.state.load(path + ".cfg") == OK:
-		parsed = SRT.read_book(path + ".srt") if is_srt else book.read_book(path + ".epub")
+	var parsed := false
+	if state.load(path + ".cfg") == OK:
+		parsed = SRT.read_book(path + ".srt") if is_srt else EPUB.new().read_book(path + ".epub")
 	if not parsed:
 		Helpers._message("Could not read this book.")
 		return
+	globals.state = state
 	book_id = id
-	globals.passages = SRT.passages if is_srt else book.passages
+	globals.passages = SRT.passages if is_srt else EPUB.passages
 	vertical_supported = _supports_vertical()
 	subtitles = is_srt
-	audio_path = Main.library.audio_for(id, globals.state) if is_srt else ""
+	playback.set_recording(Library.audio_for(id, state) if is_srt else "")
 	if is_srt:
-		_load_srt()
+		ReaderHelper._load_srt(playback.audio_path)
 	else:
-		ReaderHelper._load_epub(book)
+		ReaderHelper._load_epub()
 	_furigana_done.clear()
 	ReaderHelper._apply_book_config(id)
 	_resume_book(true)
-
-func _load_srt() -> void:
-	globals.image_pages.clear()
-	globals.ruby_pages.clear()
-	globals.contents_starts.clear()
-	globals.contents_ends.clear()
-	globals.chapter_end = globals.passages.size()
-	SRT.read_audio_chapters(audio_path)
-	globals.chapter_titles = SRT.chapter_titles
-	globals.chapter_starts = PackedInt32Array([0]) if globals.chapter_titles.is_empty() else SRT.chapter_starts
-
-func _furigana_text(index: int) -> String:
-	var spans := ruby_for(index)
-	if spans.is_empty():
-		return globals.passages[index]
-	var result := ""
-	var cursor := 0
-	for span in spans:
-		result += globals.passages[index].substr(cursor, span.start - cursor) + span.reading
-		cursor = span.end
-	return result + globals.passages[index].substr(cursor)
 
 func ruby_for(index: int) -> Array:
 	if not _furigana_done.has(index):
@@ -348,8 +179,8 @@ func ruby_for(index: int) -> Array:
 	return globals.ruby_pages.get(index, [])
 
 func _resume_book(allow_intro := false) -> void:
-	speech_voice = settings.speech_voice(globals.passages) if audio_path.is_empty() else ""
-	globals.voiced = has_voice() and globals.state.get_value("book", "voice", true)
+	playback.speech_voice = settings.speech_voice(globals.passages) if playback.audio_path.is_empty() else ""
+	globals.voiced = playback.has_voice() and globals.state.get_value("book", "voice", true)
 	var index: int = globals.state.get_value("saves", "resume", 0)
 	if globals.voiced and not settings.nvl_mode:
 		index = globals.state.get_value("book", "spoken_line", index)
@@ -365,16 +196,17 @@ func leave_page() -> void:
 	if background_only:
 		toggle_background()
 	_remove_intro()
-	auto_timer.stop()
+	playback.auto_timer.stop()
 	_apply_scene({})
 	if globals.reading and globals.voiced and subtitles and (settings.nvl_mode or settings.adv_fill):
-		var timestamp := narration.playback_ms()
+		var timestamp := playback.narration.playback_ms()
 		if timestamp >= 0:
 			# Preserve the group start for NVL and the most recent cue for ADV.
-			var line := clampi(SRT.starts.bsearch(timestamp, false) - 1, view.group_start, view.group_end - 1)
+			var cue := playback.cue_starts.bsearch(timestamp, false) - 1
+			var line := clampi(cue, view.group_start, view.group_end - 1)
 			globals.state.set_value("book", "spoken_line", line)
 			_save("resume")
-	narration.cancel()
+	playback.narration.cancel()
 	globals.reading = false
 
 func _show_text(reflow := false, continuous := false) -> void:
@@ -389,46 +221,37 @@ func _show_text(reflow := false, continuous := false) -> void:
 	var chapter := globals.chapter_starts.bsearch(globals.position_index, false)
 	var previous_end := view.group_end
 	var new_text := view.show_passage(chapter)
-	if has_voice():
-		replay.disabled = not _line_voiced()
+	if playback.has_voice():
+		playback.replay.disabled = not playback._line_voiced()
 	progress.text = "%d / %d" % [view.group_end, globals.passages.size()]
 	_update_chapter_label(chapter)
 	next.text = "Finish" if _at_end() else "Next"
 	if reflow:
-		_reflow_voice(previous_end)
+		playback._reflow_voice(previous_end)
 		return
 	_after_show(new_text, continuous)
 
-func _reflow_voice(previous_end: int) -> void:
-	if view.group_end == previous_end:
-		return
-	_schedule_autoplay()
-	if _line_voiced() and narration.want_active and not narration.completed:
-		_update_voice_range()
-	elif narration.speaking:
-		_play_voice()
-
 func _after_show(new_text: String, continuous: bool) -> void:
-	_schedule_autoplay()
+	playback._schedule_autoplay()
 	if subtitles and globals.state.has_section_key("book", "spoken_line"):
 		globals.state.erase_section_key("book", "spoken_line")
 	_save("resume")
-	if _line_voiced():
-		_play_voice(continuous)
+	if playback._line_voiced():
+		playback._play_voice(continuous)
 	else:
-		narration.cancel()
+		playback.narration.cancel()
 	if settings.auto_copy:
 		_copy_page(new_text)
 
 func _show_image_page() -> void:
-	narration.cancel()
-	if has_voice():
-		replay.disabled = true
+	playback.narration.cancel()
+	if playback.has_voice():
+		playback.replay.disabled = true
 	view.show_image(globals.position_index, globals.image_pages[globals.position_index][globals.image_index])
 	progress.text = "Image"
 	next.text = "Finish" if _at_end() else "Next"
 	_save("resume")
-	_schedule_autoplay()
+	playback._schedule_autoplay()
 
 func _update_chapter_label(chapter: int) -> void:
 	if subtitles:
@@ -453,125 +276,19 @@ func _copy_page(new_text: String) -> void:
 	if DisplayServer.clipboard_get() != new_text:
 		DisplayServer.clipboard_set(new_text)
 
-func _play_voice(continuous := false) -> void:
-	if not _line_voiced():
-		narration.cancel()
-		return
-	var line := globals.config.style_for(view.group_start)
-	var percent: int = line.get("voice_volume", 100)
-	narration.volume_linear = (settings.voice_volume / 100.0) * (percent / 100.0)
-	var clip: String = line.get("voice", "")
-	if clip:
-		_play_voice_clip(clip)
-		return
-	if continuous and narration.want_active and narration.end > narration.advance:
-		_update_voice_range()
-		return
-	narration.cancel()
-	if settings.fill_enabled():
-		var request := narration.generation
-		# Wait for the text viewport to determine the final page boundary.
-		await get_tree().process_frame
-		await get_tree().process_frame
-		if request != narration.generation:
-			return
-	if audio_path.is_empty():
-		_speak_page(percent)
-	else:
-		_update_voice_range(true)
-
-func _play_voice_clip(clip: String) -> void:
-	var stream := BookConfig.audio(clip)
-	if stream:
-		narration.play_clip(stream)
-	else:
-		_toggle_voice()
-		Helpers._message("Could not play the voice clip: " + clip.get_file())
-
-func _speak_page(percent: int) -> void:
-	var lines := globals.passages.slice(view.group_start, view.group_end)
-	if settings.tts_furigana:
-		for i in range(view.group_start, view.group_end):
-			lines[i - view.group_start] = _furigana_text(i)
-	var text := "\n".join(lines)
-	narration.speak(text, speech_voice, roundi(settings.voice_volume * percent / 100.0))
-
-func _update_voice_range(start_playback := false) -> void:
-	# Refits and automatic turns move the cue marker, not the audio cursor.
-	var advance := SRT.ends[view.group_end - 1]
-	var audio_end := SRT.ends[-1] if settings.autoplay else advance
-	if start_playback:
-		narration.narrate(audio_path, SRT.starts[view.group_start], audio_end, advance)
-	else:
-		narration.update_range(audio_end, advance)
-
-func _toggle_voice() -> void:
-	globals.voiced = not globals.voiced
-	voice_toggle.text = "Voice: On" if globals.voiced else "Voice: Off"
-	replay.disabled = not _line_voiced()
-	globals.state.set_value("book", "voice", globals.voiced)
-	_save("resume")
-	_schedule_autoplay()
-	if globals.voiced:
-		_play_voice()
-	else:
-		narration.cancel()
-
-func _voice_failed() -> void:
-	_toggle_voice()
-	if audio_path.is_empty():
-		Helpers._message("Could not play the selected speech voice. Choose another voice in Settings > Playback.")
-		return
-	Helpers._message("Could not play the M4B. Check that FFmpeg is on PATH " \
-		+ "and the audio is readable. You can still read the SRT.")
-
 func _save(slot: String) -> void:
 	globals.state.set_value("saves", slot, globals.position_index)
 	globals.state.set_value("images", slot, globals.image_index)
 	if globals.state.save("user://" + book_id + ".cfg") != OK:
 		Helpers._message("Could not save reading position.")
 
-func _chapters() -> void:
-	_clear()
-	var header := Helpers._row(Main.page)
-	Helpers._label(header, "Chapters", 30)
-	Helpers._button(header, "Return", view.build)
-	var list := Helpers._list(Main.page)
-	var current := globals.chapter_starts.bsearch(globals.position_index, false) - 1
-	for i in globals.chapter_starts.size():
-		var active := i == current and globals.position_index < globals.chapter_end
-		var label := globals.chapter_titles[i] if not globals.chapter_titles[i].is_empty() else "Chapter %d" % (i + 1)
-		var button := Helpers._button(list, label, _load_slot.bind(globals.chapter_starts[i]), active)
-		button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		button.add_theme_font_size_override("font_size", 19)
-		if active:
-			(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
-
-func _slots() -> void:
-	_clear()
-	var header := Helpers._row(Main.page)
-	Helpers._label(header, "Saves", 30)
-	Helpers._button(header, "Return", view.build)
-	var list := Helpers._list(Main.page)
-	for i in range(1, 4):
-		var slot := str(i)
-		var saved: int = globals.state.get_value("saves", slot, -1)
-		var row := Helpers._row(list)
-		var caption := "Empty" if saved < 0 else str(saved+1)
-		if globals.state.get_value("images", slot, -1) >= 0:
-			caption = "Image"
-		Helpers._button(row, "Slot %s : %s" % [slot, caption], _load_slot.bind(saved, slot)).disabled = saved < 0
-		Helpers._button(row, "Save" if saved < 0 else "Overwrite", _store_slot.bind(slot), true)
-	Helpers._button(list, "Read from start", _load_slot.bind(0))
-
 func _store_slot(slot: String) -> void:
 	_save(slot)
-	_slots()
+	ReaderHelper.show_slots(self)
 
 func _load_slot(index: int, slot := "", allow_intro := true) -> void:
-	globals.position_index = skip_contents(clampi(index, 0, globals.passages.size()))
-	if globals.position_index == globals.passages.size() and not image_count(globals.position_index):
-		globals.position_index = skip_contents(globals.position_index - 1, true)
+	globals.position_index = ReaderHelper.skip_contents(clampi(index, 0, globals.passages.size()))
+	if globals.position_index == globals.passages.size() and not ReaderHelper.image_count(globals.position_index):
+		globals.position_index = ReaderHelper.skip_contents(globals.position_index - 1, true)
 	globals.image_index = globals.state.get_value("images", slot, 0) if slot and index == globals.position_index else 0
 	view.build(allow_intro)

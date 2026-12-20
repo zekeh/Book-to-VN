@@ -1,5 +1,7 @@
 extends Node
 
+const LINE_FEED := 10
+
 signal voices_ready
 signal finished(id: int)
 signal failed(id: int)
@@ -151,12 +153,12 @@ func _process(_delta: float) -> void:
 	if not available:
 		return
 	_buffer.append_array(pipe.get_buffer(available))
-	var newline := _buffer.find(10)
+	var newline := _buffer.find(LINE_FEED)
 	while newline >= 0:
 		var line := _buffer.slice(0, newline).get_string_from_utf8().strip_edges()
 		_buffer = _buffer.slice(newline + 1)
 		_handle_line(line)
-		newline = _buffer.find(10)
+		newline = _buffer.find(LINE_FEED)
 	set_process(not _ready_for_speech or _active != 0)
 
 func _handle_line(line: String) -> void:

@@ -18,12 +18,12 @@ func set_media(path: String) -> void:
 		set_animation(anim)
 	else:
 		set_animation(null)
-		texture = null if path.is_empty() else BookConfig.static_texture(path)
+		texture = null if path.is_empty() else BookConfig.Assets.static_texture(path)
 
 func _process(delta: float) -> void:
 	if animation == null or not is_visible_in_tree():
 		return
-	frame_elapsed += delta * 1000.0
+	frame_elapsed += delta * Constants.MSEC_PER_SEC
 	while frame_elapsed >= maxi(animation.durations[frame_index], 1):
 		frame_elapsed -= maxi(animation.durations[frame_index], 1)
 		frame_index = (frame_index + 1) % animation.frames.size()

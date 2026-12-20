@@ -1,13 +1,17 @@
 class_name Library
 extends RefCounted
 
+const Index = preload("book_index.gd")
+const PICKER_RATIO := 0.85
+
+static var subtitle_sources: Dictionary[String, String] = {}
+
 var picker := FileDialog.new()
 var confirm := ConfirmationDialog.new()
 var delete_target := ""
 var delete_signature := ""
 var delete_ext := ""
 var web_callback: JavaScriptObject
-var subtitle_sources: Dictionary[String, String] = {}
 var config_picker := FileDialog.new()
 var config_target := ""
 var merge_config := false
@@ -41,92 +45,15 @@ func _library() -> void:
 	Main.reader._clear()
 	globals.passages.clear()
 	var header := Helpers._row(Main.page)
-	Helpers._label(header, "Library", 32)
+	Helpers._label(header, "Library", Constants.TITLE_FONT_SIZE)
 	Helpers._button(header, "Settings", settings._settings.bind(_library))
 	Helpers._button(Main.page, "+ Import EPUB / SRT", _pick, true)
 	var list := Helpers._list(Main.page)
-	var books := _book_entries()
+	var books := Index._book_entries()
 	for key in books.order:
 		_add_book_row(list, books.entries[key])
 	if not list.get_child_count():
 		Helpers._label(list, "Import an EPUB or SRT to begin reading.")
-
-static func _book_entries() -> Dictionary:
-	var entries := {}
-	var order := PackedStringArray()
-	for file in DirAccess.get_files_at("user://"):
-		var ext := file.get_extension()
-		if ext not in Constants.BOOK_TYPES:
-			continue
-		var id := file.get_basename()
-		var info := ConfigFile.new()
-		if info.load("user://" + id + ".cfg") != OK:
-			continue
-		var signature := _entry_signature(id, ext, info)
-		var key := ext + ":" + signature
-		var entry := {"id": id, "ext": ext, "info": info, "signature": signature}
-		if entries.has(key):
-			entries[key] = _preferred_book(entries[key], entry)
-		else:
-			entries[key] = entry
-			order.append(key)
-	return {"order": order, "entries": entries}
-
-static func _entry_signature(id: String, ext: String, info: ConfigFile) -> String:
-	var signature: String = info.get_value("book", "signature", "")
-	if signature.is_empty():
-		signature = _content_signature("user://" + id + "." + ext, ext)
-		if not signature.is_empty():
-			info.set_value("book", "signature", signature)
-			info.save("user://" + id + ".cfg")
-	return signature if not signature.is_empty() else id
-
-static func _content_signature(path: String, ext: String) -> String:
-	if ext == "srt":
-		return FileAccess.get_sha256(path)
-	var archive := ZIPReader.new()
-	if archive.open(path) != OK:
-		return FileAccess.get_sha256(path)
-	var files := archive.get_files()
-	files.sort()
-	var hash_ctx := HashingContext.new()
-	hash_ctx.start(HashingContext.HASH_SHA256)
-	for file in files:
-		# Reader metadata such as calibre_bookmarks.txt changes without changing
-		# the book's contents.
-		if file.to_upper().begins_with("META-INF/"):
-			continue
-		var data := archive.read_file(file)
-		hash_ctx.update(file.to_utf8_buffer())
-		hash_ctx.update(str(data.size()).to_utf8_buffer())
-		if not data.is_empty():
-			hash_ctx.update(data)
-	archive.close()
-	return hash_ctx.finish().hex_encode()
-
-static func _book_score(entry: Dictionary) -> int:
-	var info: ConfigFile = entry.info
-	var score := 0
-	if info.has_section("saves") and info.get_section_keys("saves").size() > 0:
-		score += 8
-	if info.has_section("images") and info.get_section_keys("images").size() > 0:
-		score += 2
-	if FileAccess.file_exists(BookConfig.storage_path(entry.id)):
-		score += 4
-	if info.has_section_key("book", "source"):
-		score += 1
-	return score
-
-static func _preferred_book(current: Dictionary, candidate: Dictionary) -> Dictionary:
-	var current_score := _book_score(current)
-	var candidate_score := _book_score(candidate)
-	if candidate_score != current_score:
-		return candidate if candidate_score > current_score else current
-	var current_time := int(FileAccess.get_modified_time("user://" + current.id + "." + current.ext))
-	var candidate_time := int(FileAccess.get_modified_time("user://" + candidate.id + "." + candidate.ext))
-	if candidate_time != current_time:
-		return candidate if candidate_time < current_time else current
-	return candidate if candidate.id < current.id else current
 
 func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
 	var id: String = entry.id
@@ -142,7 +69,7 @@ func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
 	open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var attached := FileAccess.file_exists(BookConfig.storage_path(id))
 	var config := Helpers._button(row, "Config" if attached else "Add config", _config_menu.bind(id, attached))
-	config.add_theme_font_size_override("font_size", 17)
+	config.add_theme_font_size_override("font_size", Constants.SMALL_FONT_SIZE)
 	if attached:
 		var toggle := CheckButton.new()
 		toggle.tooltip_text = "Use custom config for " + title
@@ -199,7 +126,7 @@ func _pick_config() -> void:
 		var folder := ProjectSettings.globalize_path(settings.directories.books)
 		if DirAccess.dir_exists_absolute(folder):
 			config_picker.current_dir = folder
-		config_picker.popup_centered_ratio(0.85)
+		config_picker.popup_centered_ratio(PICKER_RATIO)
 		return
 	web_config_callback = JavaScriptBridge.create_callback(_web_config)
 	var window := JavaScriptBridge.get_interface("window")
@@ -225,8 +152,7 @@ func _config_selected(path: String) -> void:
 func _attach_config(text: String, folder: String) -> void:
 	var path := "user://" + config_target
 	var srt := FileAccess.file_exists(path + ".srt")
-	var book: Variant = EPUB.new()
-	var parsed: bool = SRT.read_book(path + ".srt") if srt else book.read_book(path + ".epub")
+	var parsed := SRT.read_book(path + ".srt") if srt else EPUB.new().read_book(path + ".epub")
 	if not parsed:
 		Helpers._message("Could not read this book.")
 		return
@@ -239,7 +165,7 @@ func _attach_config(text: String, folder: String) -> void:
 	info.set_value(section, "json", text)
 	info.set_value(section, "folder", folder)
 	var checker := BookConfig.new()
-	var error := checker.parse_layers(info, (SRT.passages if srt else book.passages).size())
+	var error := checker.parse_layers(info, (SRT.passages if srt else EPUB.passages).size())
 	if not error.is_empty():
 		Helpers._message(error)
 		return
@@ -259,7 +185,7 @@ static func _report_problems(checker: BookConfig) -> void:
 
 func _pick() -> void:
 	if not OS.has_feature("web"):
-		picker.popup_centered_ratio(0.85)
+		picker.popup_centered_ratio(PICKER_RATIO)
 		return
 	var window := JavaScriptBridge.get_interface("window")
 	window.bookSelected = web_callback
@@ -270,38 +196,16 @@ func _pick() -> void:
 		INPUT.onchange = async () => {
 			const FILE = INPUT.files[0];
 			if (!FILE) return;
-			if (FILE.size > 33554432) return window.bookSelected(FILE.name, null);
+			const MAX_BOOK_BYTES = 32 * 1024 * 1024;
+			if (FILE.size > MAX_BOOK_BYTES) return window.bookSelected(FILE.name, null);
 			try { window.bookSelected(FILE.name, await FILE.arrayBuffer()); }
 			catch { window.bookSelected(FILE.name, null); }
 		};
 		INPUT.click();
 	""")
 
-func audio_for(id: String, info: ConfigFile) -> String:
+static func audio_for(id: String, info: ConfigFile) -> String:
 	return SRT.matching_audio(subtitle_sources.get(id, info.get_value("book", "source", "")))
-
-static func _find_duplicate(id: String, ext: String, signature: String) -> String:
-	if signature.is_empty():
-		return ""
-	var best := {}
-	for file in DirAccess.get_files_at("user://"):
-		var entry := _matching_entry(file, id, ext, signature)
-		if not entry.is_empty() and (best.is_empty() or _preferred_book(best, entry) == entry):
-			best = entry
-	return best.id if not best.is_empty() else ""
-
-static func _matching_entry(file: String, id: String, ext: String, signature: String) -> Dictionary:
-	if file.get_extension() != ext:
-		return {}
-	var other := file.get_basename()
-	if other == id:
-		return {}
-	var info := ConfigFile.new()
-	if info.load("user://" + other + ".cfg") != OK:
-		return {}
-	if _entry_signature(other, ext, info) != signature:
-		return {}
-	return {"id": other, "ext": ext, "info": info}
 
 func _ask_delete(id: String, title: String, ext: String, signature: String) -> void:
 	delete_target = id
@@ -319,16 +223,17 @@ func _remove_book() -> void:
 		var info := ConfigFile.new()
 		if info.load("user://" + id + ".cfg") != OK:
 			continue
-		if id != delete_target and _entry_signature(id, delete_ext, info) != delete_signature:
+		if id != delete_target and Index._entry_signature(id, delete_ext, info) != delete_signature:
 			continue
-		_remove_files(id)
+		_remove_files(id, delete_ext)
 	_library()
 
-func _remove_files(id: String) -> void:
+static func _remove_files(id: String, ext: String) -> void:
 	var path := "user://" + id
-	if DirAccess.remove_absolute(path + "." + delete_ext) != OK:
+	if DirAccess.remove_absolute(path + "." + ext) != OK:
 		Helpers._message("Could not delete the book.")
 		return
+	subtitle_sources.erase(id)
 	for metadata in [path + ".cfg", BookConfig.storage_path(id)]:
 		if FileAccess.file_exists(metadata) and DirAccess.remove_absolute(metadata) != OK:
 			Helpers._message("Book removed, but could not delete " + metadata.get_file())

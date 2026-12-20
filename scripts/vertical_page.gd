@@ -1,6 +1,10 @@
 class_name VerticalPage
 extends Control
 
+const RubyOverlay = preload("ruby_overlay.gd")
+const COLUMN_SCALE := 1.6
+const RUBY_OFFSET := 0.35
+
 const BREAKS := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 const ROTATE_IF_UNCHANGED := "─━┄┅┈┉╌╍═╴╶╸╺╼╾-‐‑‒–—―−－﹣ーｰ〜～~…‥⋯:：=＝→←↔⇒⇐⇔()[]{}（）［］｛｝「」『』〈〉《》【】〔〕〖〗〘〙〚〛｢｣"
 
@@ -25,7 +29,7 @@ func apply_style(style: Dictionary) -> void:
 	text_color = style.get("text_color", settings.font_color)
 	outline_color = style.get("outline_color", Color.BLACK)
 	outline_size = style.get("outline_size", 0)
-	column_width = ceili(font_size * 1.6)
+	column_width = ceili(font_size * COLUMN_SCALE)
 
 func _ready() -> void:
 	scroll = get_parent()
@@ -73,7 +77,7 @@ func _display_column(text: String) -> TextLine:
 		column.add_string(text.substr(start), reader_font, font_size, "ja")
 	return column
 
-func _turn_glyph(server: TextServer, glyph: Dictionary, text: String, index: int) -> bool:
+static func _turn_glyph(server: TextServer, glyph: Dictionary, text: String, index: int) -> bool:
 	if index >= text.length() or glyph.advance <= 0 or glyph.end != index + 1:
 		return false
 	if not ROTATE_IF_UNCHANGED.contains(text[index]) or not glyph.font_rid.is_valid():
@@ -143,7 +147,7 @@ func _draw_ruby(server: TextServer, source: Dictionary, axis: float) -> void:
 	var passage: int = source.passage
 	if passage >= rubies.size():
 		return
-	var ruby_size := maxi(8, roundi(font_size * 0.46))
+	var ruby_size := RubyOverlay.font_size(font_size)
 	for annotation in rubies[passage]:
 		if annotation.start < source.start or annotation.end > source.end:
 			continue
@@ -153,7 +157,7 @@ func _draw_ruby(server: TextServer, source: Dictionary, axis: float) -> void:
 		var last := server.shaped_text_get_grapheme_bounds(source.measure.get_rid(), local_end)
 		if first == Vector2.ZERO or last == Vector2.ZERO:
 			continue
-		_draw_vertical_reading(annotation.reading, axis + column_width * 0.35,
+		_draw_vertical_reading(annotation.reading, axis + column_width * RUBY_OFFSET,
 			Vector2(first.x, last.y), ruby_size)
 
 func _draw_vertical_reading(reading: String, x: float, bounds: Vector2, ruby_size: int) -> void:
