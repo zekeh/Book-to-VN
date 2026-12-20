@@ -6,7 +6,6 @@ signal speech_changed
 
 const Menu = preload("settings/menu.gd")
 const Preferences = preload("settings/preferences.gd")
-const Kokoro = preload("kokoro_speech.gd")
 const DEFAULT_DIRS := Constants.DEFAULT_DIRS
 const DEFAULT_WINDOW := Constants.DEFAULT_WINDOW
 const CONFIG_PATH := Constants.CONFIG_PATH
@@ -223,10 +222,6 @@ func speech_voice(passages: PackedStringArray) -> String:
 		return ""
 	if OS.has_feature("windows") and tts_voice.begins_with("sapi:"):
 		return tts_voice
-	if tts_voice.begins_with("kokoro:"):
-		for voice in Kokoro.voices():
-			if voice.id == tts_voice:
-				return tts_voice
 	var voices := speech_voices()
 	if voices.is_empty():
 		return ""

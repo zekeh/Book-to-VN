@@ -36,6 +36,7 @@ var chapter_intro: Control
 var position_index := 0
 var image_pages: Dictionary[int, Array] = {}
 var ruby_pages: Dictionary[int, Array] = {}
+var _furigana_done := {}
 var image_index := -1 # -1 means the text following any images at this position.
 var reading := false
 var background_only := false
@@ -317,6 +318,7 @@ func open_book(id: String) -> void:
 		contents_starts = book.contents_starts
 		contents_ends = book.contents_ends
 		chapter_end = book.chapter_end
+	_furigana_done.clear()
 	config = BookConfig.new()
 	if state.get_value("book", "config_enabled", true):
 		var error := config.read_config(id, passages.size())
@@ -334,6 +336,13 @@ func open_book(id: String) -> void:
 				image_pages[index] = []
 			image_pages[index].append("config://" + str(index))
 	_resume_book(true)
+
+func ruby_for(index: int) -> Array:
+	if not _furigana_done.has(index):
+		_furigana_done[index] = true
+		if config:
+			config.apply_furigana(index, passages, ruby_pages)
+	return ruby_pages.get(index, [])
 
 func _resume_book(allow_intro := false) -> void:
 	speech_voice = settings.speech_voice(passages) if audio_path.is_empty() else ""

@@ -9,3 +9,5 @@ music/
 *.uid
 # Downloaded plugins (see README for install links)
 plugins/
+addons/
+tools/

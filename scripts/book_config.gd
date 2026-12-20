@@ -15,6 +15,8 @@ var scene_starts := PackedInt32Array()
 var problems: PackedStringArray = []
 var has_voice := false
 var book_style := {}
+var furigana_book := {}
+var furigana_lines: Dictionary[int, Dictionary] = {}
 var fonts: Dictionary[String, Font] = {}
 
 static func _settings() -> Node:
@@ -39,6 +41,52 @@ func style_for(index: int) -> Dictionary:
 	if style.get("font") == null:
 		style.erase("font")
 	return style
+
+func furigana_for(index: int) -> Dictionary:
+	if furigana_book.is_empty():
+		return furigana_lines.get(index, {})
+	return furigana_book.merged(furigana_lines.get(index, {}), true)
+
+func apply_furigana(index: int, passages: PackedStringArray, ruby_pages: Dictionary) -> Array:
+	# Config readings fill gaps only; spans the book already annotated win.
+	var spans: Array = ruby_pages.get(index, []).duplicate()
+	var map := furigana_for(index)
+	if map.is_empty():
+		return spans
+	var keys := map.keys()
+	keys.sort_custom(func(a, b): return a.length() > b.length())
+	var text := passages[index]
+	for key in keys:
+		var pos := 0
+		while true:
+			var found := text.find(key, pos)
+			if found < 0:
+				break
+			pos = found + key.length()
+			var covered := false
+			for s in spans:
+				if found < s.end and found + key.length() > s.start:
+					covered = true
+					break
+			if not covered:
+				spans.append({"start": found, "end": found + key.length(), "reading": map[key]})
+	if spans.size() != ruby_pages.get(index, []).size():
+		spans.sort_custom(func(a, b): return a.start < b.start)
+		ruby_pages[index] = spans
+	return ruby_pages.get(index, [])
+
+func _read_furigana(value: Variant, where: String) -> Dictionary:
+	if not value is Dictionary:
+		problems.append("%s: furigana must be an object." % where)
+		return {}
+	var map := {}
+	for base in value:
+		var reading: Variant = value[base]
+		if not base is String or _blank(base) or not reading is String or _blank(reading):
+			problems.append("%s: furigana entries need text and a reading." % where)
+			continue
+		map[base] = reading
+	return map
 
 func _read_style(entry: Dictionary, patch: Dictionary, folder: String, where: String) -> void:
 	for field in entry:
@@ -106,13 +154,15 @@ func parse(text: String, folder: String, count: int) -> String:
 	var style := {}
 	_read_style(json.data, style, folder, "Book")
 	book_style.merge(style, true)
+	if json.data.has("furigana"):
+		furigana_book.merge(_read_furigana(json.data.furigana, "Book"), true)
 	var entries: Variant = json.data.get("lines", {})
 	if not (entries is Dictionary or entries is Array):
-		if style.is_empty():
+		if style.is_empty() and furigana_book.is_empty():
 			return '"lines" must be an object or an array of blocks.'
 		problems.append('"lines" must be an object or an array of blocks.')
 		return ""
-	if style.is_empty() and entries.is_empty():
+	if style.is_empty() and entries.is_empty() and furigana_book.is_empty():
 		return 'Specify a book style or nonempty "lines".'
 	if entries is Dictionary:
 		for key in entries:
@@ -144,6 +194,14 @@ func _apply_block(key: String, entry: Variant, folder: String, count: int) -> vo
 	_read_style(entry, patch, folder, "Line %s" % key)
 	for field in entry:
 		if field == "font" or field in COLORS or field in NUMBER_RANGES:
+			continue
+		if field == "furigana":
+			var furigana_patch := _read_furigana(entry[field], "Line %s" % key)
+			if not furigana_patch.is_empty():
+				for index in range(int(first) - 1, int(last)):
+					if not furigana_lines.has(index):
+						furigana_lines[index] = {}
+					furigana_lines[index].merge(furigana_patch, true)
 			continue
 		if field not in ["speaker", "portrait", "image", "background", "music", "voice"]:
 			problems.append("Line %s: unknown field '%s'." % [key, field])

@@ -72,36 +72,6 @@ local Narrator voices and restart BookToVN. Follow the adapter's
 if the voice is not listed. For offline reading, disable online voices in
 the adapter; online engines can send passage text to their provider.
 
-### Kokoro (offline, Windows x64)
-
-In **Settings → Playback**, enable **Text-to-speech**, change **Device voices**
-to **Kokoro (offline)** and select a voice matching the book's language. For
-example, try **Heart (en-us)** for English or **Alpha (ja)** for Japanese.
-This choice persists in `tts_voice` (e.g. `kokoro:jf_alpha`). It does not
-replace M4B narration or custom clips. Switch back to **Device voices** to
-use Automatic, OneCore or SAPI 5.
-
-The selected language is preloaded in the background when the reader starts.
-The first use after changing languages can still take several seconds.
-Long pages start with a short sentence, recent speech is reused, and model
-loading and speech generation run in the background. Japanese voices use
-the local Windows Japanese phonetic analyzer through Windows PowerShell
-to convert kanji to readings before synthesis. Readings of names and
-ambiguous words may vary. This does not change the book or clipboard text.
-
-`plugins/` is not part of this repository and must be installed before
-Kokoro voices can be used. This integration uses the Windows DLLs from
-[godot-kokoro v1.1.0](https://github.com/PhilNikitin/godot-kokoro/releases/tag/v1.1.0)
-in `plugins/godot_kokoro/bin/` and the Sherpa-ONNX
-[Kokoro multi-language v1.0 model](https://github.com/k2-fsa/sherpa-onnx/releases/download/tts-models/kokoro-multi-lang-v1_0.tar.bz2)
-in `plugins/godot_kokoro/models/`. Keep the extracted model files together,
-including `model.onnx`, `voices.bin`, `tokens.txt`, `espeak-ng-data/` and
-the lexicons. Restart Godot after installing the extension. For desktop
-exports, copy `plugins/godot_kokoro/models/` alongside the executable using
-that same relative path; the native library needs real files outside the PCK.
-godot-kokoro is MIT licensed; its license and the bundled third-party
-licenses (ONNX Runtime, Sherpa-ONNX, Kokoro models) are in `licenses/`.
-
 In **Controls**, click a shortcut and press a single replacement key. Click
 again to cancel. If another action uses that key, confirm the swap or cancel.
 Changes save automatically. **Reset controls** restores only keys and taps.
@@ -169,6 +139,12 @@ timestamps. Use ADV without Add to fit to check the numbers. For example:
 - `speaker` replaces the title for that line. `portrait` sits beside the
   name. `image` adds an illustration and follows blur and separate-page settings.
   `voice` replaces M4B narration only on that line and works with Replay and Auto.
+- `furigana` adds furigana readings as an object of text to reading pairs.
+  At the top level it applies to the entire book; inside a line or range it
+  applies only there. Every occurrence of the text in the passage gets the
+  reading unless it already has furigana from the book. For example,
+  `{"furigana":{"王選":"おうせん","魔女":"まじょ"}}` shows おうせん above 王選
+  and まじょ above 魔女 wherever they appear.
 - `voice_volume` accepts an integer from 0 to 100 for M4B narration and voice
   clips. A line or range overrides the book value, then the result scales
   the user's Voice volume. For example, `{"voice_volume":80,"lines":{"4":{"voice_volume":50}}}`

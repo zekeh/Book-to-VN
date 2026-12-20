@@ -209,7 +209,7 @@ func _ruby_items(start: int, end: int) -> Array:
 	var items := []
 	var offset := 0
 	for index in range(start, end):
-		for annotation in reader.ruby_pages.get(index, []):
+		for annotation in reader.ruby_for(index):
 			items.append({
 				"start": annotation.start + offset,
 				"end": annotation.end + offset,
@@ -301,7 +301,7 @@ func _fit_limit(first: int, limit: int, direction: int) -> int:
 			if reader.image_pages.has(boundary) or _scene_boundary(boundary):
 				return i
 		var passage := reader.passages[i]
-		has_ruby = has_ruby or reader.ruby_pages.has(i)
+		has_ruby = has_ruby or not reader.ruby_for(i).is_empty()
 		var fits: bool
 		if vertical_page:
 			var breaks := vertical_page.column_breaks(passage, area.y)
@@ -323,6 +323,11 @@ func _fit_limit(first: int, limit: int, direction: int) -> int:
 		if not fits:
 			return i if i != first else first + direction
 	return limit
+
+static func _sentence_end(text: String) -> bool:
+	text = text.strip_edges()
+	return not text.is_empty() and \
+		text.right(1) in "。！？!?…」』）》〉」\".!?'"
 
 func show_image(index: int, path: String) -> void:
 	back_limit = -1
@@ -366,6 +371,13 @@ func show_passage(chapter: int) -> String:
 		if back_limit > index:
 			end = mini(end, back_limit)
 		group_end = _fit_limit(index, end, 1)
+		# Pull the page end back to a sentence boundary so the text never
+		# stops mid-sentence; the fragment resumes on the next page.
+		var aligned := group_end
+		while aligned > group_start and not _sentence_end(reader.passages[aligned - 1]):
+			aligned -= 1
+		if aligned > group_start:
+			group_end = aligned
 	elif settings.nvl_mode:
 		group_start = _group_start(index)
 		group_end = mini(index + settings.nvl_step - (index - start) % settings.nvl_step, end)
@@ -377,12 +389,15 @@ func show_passage(chapter: int) -> String:
 		_show_illustration(page_start, group_end - 1)
 	else:
 		_show_illustration(index, index)
+		# Join a mid-sentence passage with its continuation.
+		while group_end < end and not _sentence_end(reader.passages[group_end - 1]):
+			group_end += 1
 	var text := passage_separator.join(reader.passages.slice(group_start, group_end))
 	if vertical_page:
 		vertical_page.apply_style(line)
 		var annotations := []
 		for i in range(page_start, group_end):
-			annotations.append(reader.ruby_pages.get(i, []))
+			annotations.append(reader.ruby_for(i))
 		vertical_page.show_passages(reader.passages.slice(page_start, group_end),
 			group_start - page_start, annotations)
 		return text

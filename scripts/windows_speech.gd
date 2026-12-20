@@ -183,4 +183,7 @@ func _handle_line(line: String) -> void:
 		_failed()
 
 func _exit_tree() -> void:
+	# Kill the bridge outright so a long SAPI utterance cannot linger.
+	if not _process_info.is_empty() and _process_info.has("pid"):
+		OS.kill(_process_info.pid)
 	_process_info.clear()

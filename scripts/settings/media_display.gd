@@ -45,32 +45,20 @@ static func build_audio(options: Settings, list: VBoxContainer, helpers: Helpers
 
 static func _speech_options(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
 	var voices := options.speech_voices()
-	var kokoro := Settings.Kokoro.voices()
 	var row := Helpers._row(list)
 	Helpers._label(row, "Text-to-speech")
 	var toggle := CheckButton.new()
 	toggle.custom_minimum_size.y = 46
 	toggle.button_pressed = options.tts_enabled
-	toggle.disabled = voices.is_empty() and kokoro.is_empty() and not OS.has_feature("windows")
+	toggle.disabled = voices.is_empty() and not OS.has_feature("windows")
 	row.add_child(toggle)
 	if toggle.disabled:
 		Helpers._label(list, "No speech voices available on this device.", 16)
 		return
 	Helpers._label(list, "Read passages that have no recorded audio.", 16)
-	var engine := _speech_picker(options, list)
-	engine.add_item("Device voices")
-	engine.visible = not kokoro.is_empty()
-	if engine.visible:
-		engine.add_item("Kokoro (offline)")
-		if options.tts_voice.begins_with("kokoro:"):
-			engine.select(1)
 	var device_picker := _speech_picker(options, list)
 	device_picker.add_item("Automatic")
 	_add_voices(device_picker, voices, options.tts_voice)
-	var kokoro_picker := _speech_picker(options, list)
-	_add_voices(kokoro_picker, kokoro, options.tts_voice)
-	device_picker.visible = engine.selected == 0
-	kokoro_picker.visible = engine.selected == 1
 	if OS.has_feature("windows"):
 		var target: WeakRef = weakref(device_picker)
 		var add_sapi := func():
@@ -84,19 +72,14 @@ static func _speech_options(options: Settings, list: VBoxContainer, helpers: Hel
 			add_sapi.call()
 	toggle.toggled.connect(func(enabled: bool):
 		options.tts_enabled = enabled
-		for picker in [engine, device_picker, kokoro_picker]:
-			picker.disabled = not enabled
+		device_picker.disabled = not enabled
 		options._save_preferences(helpers)
 	)
-	var select_voice := func(_index: int):
-		device_picker.visible = engine.selected == 0
-		kokoro_picker.visible = engine.selected == 1
-		var picker := device_picker if engine.selected == 0 else kokoro_picker
-		options.tts_voice = picker.get_selected_metadata()
+	device_picker.item_selected.connect(func(_index: int):
+		options.tts_voice = device_picker.get_selected_metadata()
 		options._save_preferences(helpers)
+	)
 	device_picker.set_item_metadata(0, "")
-	for picker in [engine, device_picker, kokoro_picker]:
-		picker.item_selected.connect(select_voice)
 
 static func _speech_picker(options: Settings, list: VBoxContainer) -> OptionButton:
 	var picker := Helpers._picker(list)

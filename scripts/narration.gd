@@ -18,7 +18,6 @@ var generation := 0
 var completed := false
 var speaking := false
 var speech_backend: Node
-var kokoro := Settings.Kokoro.new()
 
 var clip_mode := false
 var want_active := false
@@ -46,9 +45,6 @@ var playback: AudioStreamGeneratorPlayback
 
 func _ready() -> void:
 	set_process(false)
-	add_child(kokoro)
-	kokoro.page_finished.connect(_speech_finished)
-	kokoro.failed.connect(_speech_failed)
 	finished.connect(_clip_finished)
 	settings.windows_speech.finished.connect(_speech_finished)
 	settings.windows_speech.failed.connect(_speech_failed)
@@ -57,9 +53,7 @@ func _ready() -> void:
 
 func speak(text: String, voice: String, volume: int) -> void:
 	speaking = true
-	if voice.begins_with("kokoro:"):
-		speech_backend = kokoro
-	elif voice.begins_with("sapi:"):
+	if voice.begins_with("sapi:"):
 		speech_backend = settings.windows_speech
 	else:
 		speech_backend = null
@@ -84,8 +78,7 @@ func _speech_finished(id: int) -> void:
 
 func pause_voice(paused: bool) -> void:
 	process_mode = Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
-	# Kokoro is a child audio player and inherits our paused process mode.
-	if speaking and speech_backend != kokoro:
+	if speaking:
 		if speech_backend:
 			settings.windows_speech.pause_voice(paused)
 		elif paused:
@@ -102,9 +95,7 @@ func cancel() -> void:
 	generation += 1
 	if speaking:
 		speaking = false
-		if speech_backend == kokoro:
-			kokoro.cancel()
-		elif speech_backend:
+		if speech_backend:
 			settings.windows_speech.stop()
 		else:
 			DisplayServer.tts_stop()
@@ -375,5 +366,10 @@ static func _decode_window(path: String, start_ms: int, end_ms: int, out_path: S
 
 func _exit_tree() -> void:
 	cancel()
-	if worker.is_started():
+	var deadline := Time.get_ticks_msec() + 1000
+	while worker.is_alive() and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(20)
+	if worker.is_started() and not worker.is_alive():
 		worker.wait_to_finish()
+	# An in-flight ffmpeg decode cannot be cancelled; an abandoned worker's
+	# result is simply ignored as the process exits.
