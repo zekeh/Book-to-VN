@@ -6,9 +6,14 @@ const AUDIO_TYPES := ["ogg", "mp3", "wav"]
 const COLORS := ["text_color", "font_color", "textbox_color", "speaker_color", "chapter_color", "outline_color"]
 const NUMBER_RANGES := {
 	"font_size": [MIN_SIZE, MAX_SIZE],
-	"outline_size": [0, 12],
-	"voice_volume": [0, 100],
+	"outline_size": [0, OUTLINE_MAX],
+	"voice_volume": [0, VOLUME_MAX],
 }
+const OUTLINE_MAX := 12
+const VOLUME_MAX := 100
+const COLOR_LENGTHS := [7, 9]
+const BLOCK_FIELDS = ["speaker", "portrait", "image", "background", "music", "voice"]
+const FIELD_DIRS := {"background": "backgrounds", "music": "music", "font": "fonts"}
 
 var lines: Dictionary[int, Dictionary] = {}
 var scene_starts := PackedInt32Array()
@@ -63,17 +68,18 @@ func apply_furigana(index: int, passages: PackedStringArray, ruby_pages: Diction
 			if found < 0:
 				break
 			pos = found + key.length()
-			var covered := false
-			for s in spans:
-				if found < s.end and found + key.length() > s.start:
-					covered = true
-					break
-			if not covered:
+			if not _covered(spans, found, found + key.length()):
 				spans.append({"start": found, "end": found + key.length(), "reading": map[key]})
 	if spans.size() != ruby_pages.get(index, []).size():
 		spans.sort_custom(func(a, b): return a.start < b.start)
 		ruby_pages[index] = spans
 	return ruby_pages.get(index, [])
+
+static func _covered(spans: Array, start: int, end: int) -> bool:
+	for span in spans:
+		if start < span.end and end > span.start:
+			return true
+	return false
 
 func _read_furigana(value: Variant, where: String) -> Dictionary:
 	if not value is Dictionary:
@@ -100,18 +106,25 @@ func _read_style(entry: Dictionary, patch: Dictionary, folder: String, where: St
 			else:
 				patch.font = font
 		elif field in COLORS:
-			var valid_color: bool = value is String and value.begins_with("#") \
-				and value.length() in [7, 9] and Color.html_is_valid(value)
-			if not valid_color:
-				problems.append("%s: %s must be #RRGGBB or #RRGGBBAA." % [where, field])
-				continue
-			patch["text_color" if field == "font_color" else field] = Color.html(value)
+			_read_color(field, value, patch, where)
 		elif field in NUMBER_RANGES:
-			var bounds: Array = NUMBER_RANGES[field]
-			if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != floorf(value) or value < bounds[0] or value > bounds[1]:
-				problems.append("%s: %s must be an integer from %d to %d." % [where, field, bounds[0], bounds[1]])
-				continue
-			patch[field] = int(value)
+			_read_number(field, value, patch, where)
+
+func _read_color(field: String, value: Variant, patch: Dictionary, where: String) -> void:
+	var valid_color: bool = value is String and value.begins_with("#") \
+		and value.length() in COLOR_LENGTHS and Color.html_is_valid(value)
+	if not valid_color:
+		problems.append("%s: %s must be #RRGGBB or #RRGGBBAA." % [where, field])
+		return
+	patch["text_color" if field == "font_color" else field] = Color.html(value)
+
+func _read_number(field: String, value: Variant, patch: Dictionary, where: String) -> void:
+	var bounds: Array = NUMBER_RANGES[field]
+	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != floorf(value) \
+			or value < bounds[0] or value > bounds[1]:
+		problems.append("%s: %s must be an integer from %d to %d." % [where, field, bounds[0], bounds[1]])
+		return
+	patch[field] = int(value)
 
 static func storage_path(id: String) -> String:
 	return "user://" + id + ".lines.cfg"
@@ -151,41 +164,48 @@ func parse(text: String, folder: String, count: int) -> String:
 		return "JSON line %d: %s" % [json.get_error_line(), json.get_error_message()]
 	if not json.data is Dictionary:
 		return "Expected a JSON object."
+	return _apply_json(json.data, folder, count)
+
+func _apply_json(data: Dictionary, folder: String, count: int) -> String:
 	var style := {}
-	_read_style(json.data, style, folder, "Book")
+	_read_style(data, style, folder, "Book")
 	book_style.merge(style, true)
-	if json.data.has("furigana"):
-		furigana_book.merge(_read_furigana(json.data.furigana, "Book"), true)
-	var entries: Variant = json.data.get("lines", {})
-	if not (entries is Dictionary or entries is Array):
-		if style.is_empty() and furigana_book.is_empty():
+	if data.has("furigana"):
+		furigana_book.merge(_read_furigana(data.furigana, "Book"), true)
+	return _apply_lines(data, style, folder, count)
+
+func _apply_lines(data: Dictionary, style: Dictionary, folder: String, count: int) -> String:
+	var entries: Variant = data.get("lines", {})
+	var bad_type := not (entries is Dictionary or entries is Array)
+	var empty_book := style.is_empty() and furigana_book.is_empty()
+	if bad_type:
+		if empty_book:
 			return '"lines" must be an object or an array of blocks.'
 		problems.append('"lines" must be an object or an array of blocks.')
 		return ""
-	if style.is_empty() and entries.is_empty() and furigana_book.is_empty():
+	if empty_book and entries.is_empty():
 		return 'Specify a book style or nonempty "lines".'
+	_apply_entries(entries, folder, count)
+	return ""
+
+func _apply_entries(entries: Variant, folder: String, count: int) -> void:
 	if entries is Dictionary:
 		for key in entries:
 			_apply_block(key, entries[key], folder, count)
-	else:
-		for block in entries:
-			if not block is Dictionary or not block.has("line"):
-				problems.append('Every block in "lines" needs a "line" number or range.')
-				continue
-			var key: Variant = block.line
-			block.erase("line")
-			if key is float and key == floorf(key):
-				key = int(key)
-			_apply_block(str(key), block, folder, count)
-	return ""
+		return
+	for block in entries:
+		if not block is Dictionary or not block.has("line"):
+			problems.append('Every block in "lines" needs a "line" number or range.')
+			continue
+		var key: Variant = block.line
+		block.erase("line")
+		if key is float and key == floorf(key):
+			key = int(key)
+		_apply_block(str(key), block, folder, count)
 
 func _apply_block(key: String, entry: Variant, folder: String, count: int) -> void:
-	var bounds := key.split("-")
-	var first := bounds[0].strip_edges()
-	var last := bounds[-1].strip_edges()
-	if bounds.size() > 2 or not first.is_valid_int() or not last.is_valid_int() \
-			or int(first) < 1 or int(last) < int(first) or int(last) > count:
-		problems.append("Invalid line or range '%s'. Use ascending numbers from 1 to %d." % [key, count])
+	var range := _range(key, count)
+	if range.is_empty():
 		return
 	if not entry is Dictionary:
 		problems.append("Line %s must be an object." % key)
@@ -193,64 +213,103 @@ func _apply_block(key: String, entry: Variant, folder: String, count: int) -> vo
 	var patch := {}
 	_read_style(entry, patch, folder, "Line %s" % key)
 	for field in entry:
-		if field == "font" or field in COLORS or field in NUMBER_RANGES:
+		if _styled_field(field):
 			continue
 		if field == "furigana":
-			var furigana_patch := _read_furigana(entry[field], "Line %s" % key)
-			if not furigana_patch.is_empty():
-				for index in range(int(first) - 1, int(last)):
-					if not furigana_lines.has(index):
-						furigana_lines[index] = {}
-					furigana_lines[index].merge(furigana_patch, true)
+			_apply_furigana_block(key, entry[field], range[0], range[1])
 			continue
-		if field not in ["speaker", "portrait", "image", "background", "music", "voice"]:
-			problems.append("Line %s: unknown field '%s'." % [key, field])
-			continue
-		if _blank(entry[field]):
-			continue
-		if not entry[field] is String:
-			problems.append("Line %s: %s must be a string." % [key, field])
-			continue
-		var value: String = entry[field]
-		if field == "speaker":
-			patch[field] = value
-		else:
-			var types := AUDIO_TYPES if field in ["music", "voice"] else IMAGE_TYPES
-			var path := _resolve(value, folder, field)
-			if path.is_empty() or path.get_extension().to_lower() not in types:
-				problems.append("Line %s: missing or unsupported %s: %s" % [key, field, value])
-			else:
-				patch[field] = path
+		_apply_field(key, field, entry[field], patch, folder)
 	if patch.is_empty():
 		return
 	has_voice = has_voice or patch.has("voice")
-	for index in range(int(first) - 1, int(last)):
+	for index in range(range[0] - 1, range[1]):
 		if not lines.has(index):
 			lines[index] = {}
 		lines[index].merge(patch, true)
 
+func _range(key: String, count: int) -> Array:
+	var bounds := key.split("-")
+	var first := bounds[0].strip_edges()
+	var last := bounds[-1].strip_edges()
+	if bounds.size() > 2 or not first.is_valid_int() or not last.is_valid_int() \
+			or int(first) < 1 or int(last) < int(first) or int(last) > count:
+		problems.append("Invalid line or range '%s'. Use ascending numbers from 1 to %d." % [key, count])
+		return []
+	return [int(first), int(last)]
+
+static func _styled_field(field: String) -> bool:
+	return field == "font" or field in COLORS or field in NUMBER_RANGES
+
+func _apply_furigana_block(key: String, value: Variant, first: int, last: int) -> void:
+	var furigana_patch := _read_furigana(value, "Line %s" % key)
+	if furigana_patch.is_empty():
+		return
+	for index in range(first - 1, last):
+		if not furigana_lines.has(index):
+			furigana_lines[index] = {}
+		furigana_lines[index].merge(furigana_patch, true)
+
+func _apply_field(key: String, field: String, value: Variant, patch: Dictionary,
+		folder: String) -> void:
+	if field not in BLOCK_FIELDS:
+		problems.append("Line %s: unknown field '%s'." % [key, field])
+		return
+	if _blank(value):
+		return
+	if not value is String:
+		problems.append("Line %s: %s must be a string." % [key, field])
+		return
+	if field == "speaker":
+		patch[field] = value
+		return
+	var types := AUDIO_TYPES if field in ["music", "voice"] else IMAGE_TYPES
+	var path := _resolve(value, folder, field)
+	if path.is_empty() or path.get_extension().to_lower() not in types:
+		problems.append("Line %s: missing or unsupported %s: %s" % [key, field, value])
+	else:
+		patch[field] = path
+
 static func _resolve(value: String, folder: String, field: String) -> String:
-	var relative := value.trim_prefix("res://").replace("\\", "/")
-	if relative.is_absolute_path() or ":" in relative or ".." in relative.split("/"):
+	var relative := _relative(value)
+	if relative.is_empty():
 		return ""
 	if not folder.is_empty() and not value.begins_with("res://"):
 		var local := folder.path_join(relative)
 		if FileAccess.file_exists(local):
 			return local
+	var bundled := _bundled(value, relative, field)
+	return bundled if _exists(bundled) else ""
+
+static func _bundled(value: String, relative: String, field: String) -> String:
 	var bundled := "res://" + relative
-	if not value.begins_with("res://") and relative == relative.get_file():
-		var key: String = {"background": "backgrounds", "music": "music", "font": "fonts"}.get(field, "")
-		if key:
-			var s := _settings()
-			var path: String = (s.directories[key] if s else DEFAULT_DIRS[key]).path_join(relative)
-			if path.begins_with("res://"):
-				# GIFs and other runtime-decoded files have no import entry.
-				if ResourceLoader.exists(path) or FileAccess.file_exists(path):
-					return path
-			elif FileAccess.file_exists(path):
-				return path
-			bundled = DEFAULT_DIRS[key].path_join(relative)
-	return bundled if ResourceLoader.exists(bundled) or FileAccess.file_exists(bundled) else ""
+	if value.begins_with("res://") or relative != relative.get_file():
+		return bundled
+	var key: String = FIELD_DIRS.get(field, "")
+	if key.is_empty():
+		return bundled
+	var found := _named_dir(key, relative)
+	return found if not found.is_empty() else DEFAULT_DIRS[key].path_join(relative)
+
+static func _relative(value: String) -> String:
+	var relative := value.trim_prefix("res://").replace("\\", "/")
+	if relative.is_absolute_path() or ":" in relative or ".." in relative.split("/"):
+		return ""
+	return relative
+
+static func _exists(path: String) -> bool:
+	return ResourceLoader.exists(path) or FileAccess.file_exists(path)
+
+static func _named_dir(key: String, relative: String) -> String:
+	var s := _settings()
+	var dir: String = s.directories[key] if s else DEFAULT_DIRS[key]
+	var path := dir.path_join(relative)
+	if path.begins_with("res://"):
+		# GIFs and other runtime-decoded files have no import entry.
+		if _exists(path):
+			return path
+	elif FileAccess.file_exists(path):
+		return path
+	return ""
 
 static func static_texture(path: String) -> Texture2D:
 	if path.begins_with("res://"):

@@ -56,11 +56,7 @@ func _display_column(text: String) -> TextLine:
 	# preserve their shaped advances so wrapping matches column_breaks().
 	for glyph in server.shaped_text_get_glyphs(shaped.get_rid()):
 		var index: int = glyph.start
-		if index < start or index >= text.length() or glyph.advance <= 0 or glyph.end != index + 1:
-			continue
-		if not ROTATE_IF_UNCHANGED.contains(text[index]) or not glyph.font_rid.is_valid():
-			continue
-		if glyph.index != server.font_get_glyph_index(glyph.font_rid, glyph.font_size, text.unicode_at(index), 0):
+		if index < start or not _turn_glyph(server, glyph, text, index):
 			continue
 		if not column:
 			column = TextLine.new()
@@ -76,6 +72,14 @@ func _display_column(text: String) -> TextLine:
 	if start < text.length():
 		column.add_string(text.substr(start), reader_font, font_size, "ja")
 	return column
+
+func _turn_glyph(server: TextServer, glyph: Dictionary, text: String, index: int) -> bool:
+	if index >= text.length() or glyph.advance <= 0 or glyph.end != index + 1:
+		return false
+	if not ROTATE_IF_UNCHANGED.contains(text[index]) or not glyph.font_rid.is_valid():
+		return false
+	return glyph.index == server.font_get_glyph_index(glyph.font_rid, glyph.font_size,
+		text.unicode_at(index), 0)
 
 func column_breaks(text: String, height: float) -> PackedInt32Array:
 	var line := _vertical_line(text)
@@ -150,12 +154,12 @@ func _draw_ruby(server: TextServer, source: Dictionary, axis: float) -> void:
 		if first == Vector2.ZERO or last == Vector2.ZERO:
 			continue
 		_draw_vertical_reading(annotation.reading, axis + column_width * 0.35,
-			first.x, last.y, ruby_size)
+			Vector2(first.x, last.y), ruby_size)
 
-func _draw_vertical_reading(reading: String, x: float, top: float, bottom: float, ruby_size: int) -> void:
+func _draw_vertical_reading(reading: String, x: float, bounds: Vector2, ruby_size: int) -> void:
 	var line_height := reader_font.get_height(ruby_size)
 	var total := line_height * reading.length()
-	var y := (top + bottom - total) / 2.0
+	var y := (bounds.x + bounds.y - total) / 2.0
 	var ascent := reader_font.get_ascent(ruby_size)
 	for character in reading:
 		var width := reader_font.get_string_size(character, HORIZONTAL_ALIGNMENT_LEFT, -1, ruby_size).x

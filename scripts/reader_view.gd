@@ -43,11 +43,18 @@ func show_chapter_intro(chapter: int) -> Control:
 	if caption.is_empty():
 		caption = "Chapter %d" % (chapter + 1)
 	cover.accessibility_name = caption
+	_intro_label(cover, caption)
+	cover.pressed.connect(reader._finish_intro)
+	_intro_fade(cover)
+	return cover
+
+func _intro_label(cover: Button, caption: String) -> void:
 	var label := Helpers._label(cover, caption)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	label.add_theme_font_override("font", reader.config.style_for(reader.position_index).get("font", settings.reader_font))
+	label.add_theme_font_override("font", reader.config.style_for(reader.position_index)
+		.get("font", settings.reader_font))
 	label.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	label.anchor_left = 0.08
 	label.anchor_right = 0.92
@@ -55,14 +62,14 @@ func show_chapter_intro(chapter: int) -> Control:
 		label.add_theme_font_size_override("font_size", clampi(int(cover.size.x / 24), 24, 48))
 	cover.resized.connect(resize)
 	resize.call()
-	cover.pressed.connect(reader._finish_intro)
+
+func _intro_fade(cover: Button) -> void:
 	var fade := cover.create_tween()
 	cover.modulate.a = 0
 	fade.tween_property(cover, "modulate:a", 1.0, 0.2)
 	fade.tween_interval(CHAPTER_INTRO_SECONDS - 0.5)
 	fade.tween_property(cover, "modulate:a", 0.0, 0.3)
 	fade.tween_callback(reader._finish_intro)
-	return cover
 
 func vertical_active() -> bool:
 	return settings.nvl_mode and settings.vertical_text \
@@ -81,6 +88,16 @@ func build(allow_intro := false) -> void:
 		reader.position_index = mini(reader.position_index, reader.passages.size() - 1)
 	reader.reading = true
 	var page := helpers.page
+	_build_header(page)
+	var content: BoxContainer = page
+	if settings.nvl_mode:
+		content = Helpers._row(page)
+		content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_build_textbox(content)
+	_build_footer(page)
+	reader._present_page(allow_intro)
+
+func _build_header(page: BoxContainer) -> void:
 	var top := Helpers._row(page)
 	Helpers._button(top, "Library", helpers.library._library)
 	var counter := Control.new()
@@ -101,11 +118,23 @@ func build(allow_intro := false) -> void:
 		top.resized.connect(_size_header.bind(top))
 		_size_header(top)
 
-	var content: BoxContainer = page
-	if settings.nvl_mode:
-		content = Helpers._row(page)
-		content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+func _build_textbox(content: BoxContainer) -> void:
+	_illustration_area(content)
+	panel = PanelContainer.new()
+	# The global style is also shared by menu buttons.
+	textbox_style = settings.textbox_style.duplicate()
+	panel.add_theme_stylebox_override("panel", textbox_style)
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(panel)
+	var box := VBoxContainer.new()
+	panel.add_child(box)
+	_heading_row(Helpers._row(box))
+	_text_area(box)
+	if settings.fill_enabled():
+		reader.scroll.resized.connect(_refit.bind(reader.scroll), CONNECT_DEFERRED)
 
+func _illustration_area(content: BoxContainer) -> void:
 	illustration = AnimatedView.new()
 	illustration.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	illustration.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
@@ -118,16 +147,8 @@ func build(allow_intro := false) -> void:
 	reveal_button = null
 	illustration.resized.connect(_fit_reveal_button)
 	image_path = ""
-	panel = PanelContainer.new()
-	# The global style is also shared by menu buttons.
-	textbox_style = settings.textbox_style.duplicate()
-	panel.add_theme_stylebox_override("panel", textbox_style)
-	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	content.add_child(panel)
-	var box := VBoxContainer.new()
-	panel.add_child(box)
-	var heading := Helpers._row(box)
+
+func _heading_row(heading: HBoxContainer) -> void:
 	portrait_path = ""
 	portrait = AnimatedView.new()
 	portrait.custom_minimum_size = Vector2(64, 64)
@@ -144,6 +165,10 @@ func build(allow_intro := false) -> void:
 	reader.chapter_label.autowrap_mode = TextServer.AUTOWRAP_OFF
 	reader.chapter_label.size_flags_horizontal = Control.SIZE_SHRINK_END
 	reader.chapter_label.add_theme_color_override("font_color", settings.font_color)
+	if reader.has_voice():
+		reader.voice_toggle = Helpers._button(heading, "Voice: On" if reader.voiced else "Voice: Off", reader._toggle_voice)
+
+func _text_area(box: VBoxContainer) -> void:
 	if vertical_active():
 		reader.scroll = ScrollContainer.new()
 		reader.scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -156,8 +181,8 @@ func build(allow_intro := false) -> void:
 	else:
 		vertical_page = null
 		_horizontal_text(box)
-	if settings.fill_enabled():
-		reader.scroll.resized.connect(_refit.bind(reader.scroll), CONNECT_DEFERRED)
+
+func _build_footer(page: BoxContainer) -> void:
 	var bottom := Helpers._row(page)
 	Helpers._button(bottom, "Back", reader._turn.bind(-1))
 	var auto_button := Helpers._button(bottom, "Auto", reader._toggle_autoplay)
@@ -172,7 +197,6 @@ func build(allow_intro := false) -> void:
 	hide_button.tooltip_text = "Show only the background (%s). Tap anywhere to return." % hide_key
 	hide_button.add_theme_font_size_override("font_size", 18)
 	if reader.has_voice():
-		reader.voice_toggle = Helpers._button(heading, "Voice: On" if reader.voiced else "Voice: Off", reader._toggle_voice)
 		reader.replay = Helpers._button(bottom, "Replay", reader._play_voice)
 		reader.replay.add_theme_font_size_override("font_size", 18)
 		reader.replay.disabled = not reader.voiced
@@ -180,7 +204,6 @@ func build(allow_intro := false) -> void:
 	reader.next.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	bottom.resized.connect(_size_footer.bind(bottom))
 	_size_footer(bottom)
-	reader._present_page(allow_intro)
 
 func _horizontal_text(box: VBoxContainer) -> void:
 	var list := Helpers._list(box)
@@ -281,6 +304,37 @@ func _style_label(label: Label, style: Dictionary) -> void:
 func _fit_limit(first: int, limit: int, direction: int) -> int:
 	# Back can measure a different passage before it becomes visible.
 	var style := reader.config.style_for(first)
+	var area := _fit_area(style)
+	if area.x <= 0 or area.y <= 0:
+		return first + direction
+
+	var fit := {"width": 0, "text": "", "ruby": false,
+		"area": area, "style": style, "direction": direction}
+	for i in range(first, limit, direction):
+		# Never skip over an image or combine its page with the preceding text.
+		if i != first and _hard_boundary(i, direction):
+			return i
+		# A single oversized passage remains scrollable even on a small screen.
+		if not _fits(i, fit):
+			return i if i != first else first + direction
+	return limit
+
+func _hard_boundary(i: int, direction: int) -> bool:
+	var boundary := i if direction > 0 else i + 1
+	return reader.image_pages.has(boundary) or _scene_boundary(boundary)
+
+func _fits(i: int, fit: Dictionary) -> bool:
+	fit.ruby = fit.ruby or (settings.show_furigana and not reader.ruby_for(i).is_empty())
+	var passage: String = reader.passages[i]
+	if vertical_page:
+		var breaks := vertical_page.column_breaks(passage, fit.area.y)
+		# The text server returns a start/end pair for each column.
+		fit.width += (breaks.size() >> 1) * vertical_page.column_width
+		return fit.width <= fit.area.x
+	fit.text = _joined_text(fit.text, passage, fit.direction)
+	return _text_fits(fit.text, fit.area, fit.style, fit.ruby)
+
+func _fit_area(style: Dictionary) -> Vector2:
 	var view := reader.scroll
 	var area := view.size
 	if vertical_page:
@@ -290,41 +344,20 @@ func _fit_limit(first: int, limit: int, direction: int) -> int:
 		_style_label(measure, style)
 		area.x -= view.get_v_scroll_bar().get_combined_minimum_size().x
 		measure.size = Vector2(maxf(1, area.x), 0)
-	if area.x <= 0 or area.y <= 0:
-		return first + direction
+	return area
 
-	var width := 0
-	var text := ""
-	var has_ruby := false
-	for i in range(first, limit, direction):
-		# Never skip over an image or combine its page with the preceding text.
-		if i != first:
-			var boundary := i if direction > 0 else i + 1
-			if reader.image_pages.has(boundary) or _scene_boundary(boundary):
-				return i
-		var passage := reader.passages[i]
-		has_ruby = has_ruby or (settings.show_furigana and not reader.ruby_for(i).is_empty())
-		var fits: bool
-		if vertical_page:
-			var breaks := vertical_page.column_breaks(passage, area.y)
-			# The text server returns a start/end pair for each column.
-			width += (breaks.size() >> 1) * vertical_page.column_width
-			fits = width <= area.x
-		else:
-			if text.is_empty():
-				text = passage
-			else:
-				text = text + passage_separator + passage if direction > 0 else passage + passage_separator + text
-			measure.text = text
-			var reserve := 0
-			if has_ruby:
-				reserve = RubyOverlay.reserve_height(style.get("font_size", settings.font_size))
-			measure.add_theme_constant_override("line_spacing", reserve)
-			fits = measure.get_minimum_size().y <= area.y - reserve
-		# A single oversized passage remains scrollable even on a small screen.
-		if not fits:
-			return i if i != first else first + direction
-	return limit
+func _joined_text(text: String, passage: String, direction: int) -> String:
+	if text.is_empty():
+		return passage
+	return text + passage_separator + passage if direction > 0 else passage + passage_separator + text
+
+func _text_fits(text: String, area: Vector2, style: Dictionary, has_ruby: bool) -> bool:
+	measure.text = text
+	var reserve := 0
+	if has_ruby:
+		reserve = RubyOverlay.reserve_height(style.get("font_size", settings.font_size))
+	measure.add_theme_constant_override("line_spacing", reserve)
+	return measure.get_minimum_size().y <= area.y - reserve
 
 static func _sentence_end(text: String) -> bool:
 	text = text.strip_edges()
@@ -344,6 +377,30 @@ func show_passage(chapter: int) -> String:
 	if settings.separate_images:
 		_set_image("")
 	var index := reader.position_index
+	var line := _apply_passage_style(index)
+	group_start = index
+	group_end = index + 1
+	# Restart the count at each chapter or scene so Back and Load agree.
+	var start := _section_start(index)
+	var end := _section_end(index, chapter)
+	var page_start := index
+	if settings.fill_enabled():
+		_fill_page(index, end)
+	elif settings.nvl_mode:
+		page_start = _nvl_page(index, start, end)
+	else:
+		_show_illustration(index, index)
+		# Join a mid-sentence passage with its continuation.
+		while group_end < end and not _sentence_end(reader.passages[group_end - 1]):
+			group_end += 1
+	var text := passage_separator.join(reader.passages.slice(group_start, group_end))
+	if vertical_page:
+		_show_vertical(page_start, line)
+	else:
+		_render_text(page_start, line, text)
+	return text
+
+func _apply_passage_style(index: int) -> Dictionary:
 	var line := reader.config.style_for(index)
 	var text_color: Color = line.get("text_color", settings.font_color)
 	textbox_style.bg_color = line.get("textbox_color", settings.textbox_style.bg_color)
@@ -355,10 +412,9 @@ func show_passage(chapter: int) -> String:
 		portrait_path = path
 		portrait.set_media(path)
 		portrait.visible = portrait.texture != null
-	group_start = index
-	group_end = index + 1
-	# Restart the count at each chapter or scene so Back and Load agree.
-	var start := _section_start(index)
+	return line
+
+func _section_end(index: int, chapter: int) -> int:
 	var end := reader.passages.size()
 	if chapter < reader.chapter_starts.size():
 		end = reader.chapter_starts[chapter]
@@ -367,42 +423,41 @@ func show_passage(chapter: int) -> String:
 	var contents := reader.contents_starts.bsearch(index)
 	if contents < reader.contents_starts.size():
 		end = mini(end, reader.contents_starts[contents])
-	var page_start := index
-	if settings.fill_enabled():
-		_show_illustration(index, index)
-		if back_limit > index:
-			end = mini(end, back_limit)
-		group_end = _fit_limit(index, end, 1)
-		# Pull the page end back to a sentence boundary so the text never
-		# stops mid-sentence; the fragment resumes on the next page.
-		var aligned := group_end
-		while aligned > group_start and not _sentence_end(reader.passages[aligned - 1]):
-			aligned -= 1
-		if aligned > group_start:
-			group_end = aligned
-	elif settings.nvl_mode:
-		group_start = _group_start(index)
-		group_end = mini(index + settings.nvl_step - (index - start) % settings.nvl_step, end)
-		for i in range(index + 1, group_end):
-			if reader.image_pages.has(i) or _scene_boundary(i):
-				group_end = i
-				break
-		page_start = index - (index - start) % NVL_PAGE_SIZE
-		_show_illustration(page_start, group_end - 1)
-	else:
-		_show_illustration(index, index)
-		# Join a mid-sentence passage with its continuation.
-		while group_end < end and not _sentence_end(reader.passages[group_end - 1]):
-			group_end += 1
-	var text := passage_separator.join(reader.passages.slice(group_start, group_end))
-	if vertical_page:
-		vertical_page.apply_style(line)
-		var annotations := []
-		for i in range(page_start, group_end):
-			annotations.append(reader.ruby_for(i) if settings.show_furigana else [])
-		vertical_page.show_passages(reader.passages.slice(page_start, group_end),
-			group_start - page_start, annotations)
-		return text
+	return end
+
+func _fill_page(index: int, end: int) -> void:
+	_show_illustration(index, index)
+	if back_limit > index:
+		end = mini(end, back_limit)
+	group_end = _fit_limit(index, end, 1)
+	# Pull the page end back to a sentence boundary so the text never
+	# stops mid-sentence; the fragment resumes on the next page.
+	var aligned := group_end
+	while aligned > group_start and not _sentence_end(reader.passages[aligned - 1]):
+		aligned -= 1
+	if aligned > group_start:
+		group_end = aligned
+
+func _nvl_page(index: int, start: int, end: int) -> int:
+	group_start = _group_start(index)
+	group_end = mini(index + settings.nvl_step - (index - start) % settings.nvl_step, end)
+	for i in range(index + 1, group_end):
+		if reader.image_pages.has(i) or _scene_boundary(i):
+			group_end = i
+			break
+	var page_start := index - (index - start) % NVL_PAGE_SIZE
+	_show_illustration(page_start, group_end - 1)
+	return page_start
+
+func _show_vertical(page_start: int, line: Dictionary) -> void:
+	vertical_page.apply_style(line)
+	var annotations := []
+	for i in range(page_start, group_end):
+		annotations.append(reader.ruby_for(i) if settings.show_furigana else [])
+	vertical_page.show_passages(reader.passages.slice(page_start, group_end),
+		group_start - page_start, annotations)
+
+func _render_text(page_start: int, line: Dictionary, text: String) -> void:
 	_style_label(dialogue, line)
 	var prefix := ""
 	if page_start < group_start:
@@ -417,10 +472,9 @@ func show_passage(chapter: int) -> String:
 	ruby_overlay.configure(dialogue, ruby_items)
 	if not settings.nvl_mode:
 		reader.scroll.scroll_vertical = 0
-		return text
+		return
 	# Wait for wrapped text to settle before scrolling to the new passage.
 	_scroll_to_passage.call_deferred(dialogue, reader.scroll)
-	return text
 
 func _show_illustration(start: int, index: int) -> void:
 	if settings.separate_images:

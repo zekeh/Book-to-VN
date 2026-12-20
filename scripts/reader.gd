@@ -67,7 +67,7 @@ func attach_background(parent: Control) -> void:
 func _toggle_autoplay() -> void:
 	settings.autoplay = auto_button.button_pressed
 	auto_button.text = "Auto: On" if settings.autoplay else "Auto: Off"
-	settings._save_preferences(helpers)
+	settings._save_preferences()
 	_schedule_autoplay()
 	if _line_voiced() and narration.want_active and not narration.completed:
 		_update_voice_range()
@@ -88,7 +88,7 @@ func _schedule_autoplay() -> void:
 	auto_timer.start(maxi(1, characters) * 3600.0 / settings.characters_per_hour)
 
 func _auto_advance() -> void:
-	if reading and not background_only and settings.autoplay and not _at_end() and not helpers.notice.visible:
+	if reading and not background_only and settings.autoplay and not _at_end() and not Helpers._dialog_open():
 		_turn(1, true)
 
 func toggle_background() -> void:
@@ -105,15 +105,17 @@ func _turn_from_side(right: bool) -> void:
 	_turn(-1 if right == right_to_left else 1)
 
 func _input(event: InputEvent) -> void:
-	if not reading or helpers.notice.visible:
+	if not reading or Helpers._dialog_open():
 		return
 	if background_only and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		get_viewport().set_input_as_handled()
 		if not event.pressed and not event.canceled:
 			toggle_background()
 		return
-	if not event is InputEventKey or not event.pressed:
-		return
+	if event is InputEventKey and event.pressed:
+		_key_input(event)
+
+func _key_input(event: InputEventKey) -> void:
 	if event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
 		return
 	var code: Key = KEY_ENTER if event.keycode == KEY_KP_ENTER else event.keycode
@@ -122,14 +124,22 @@ func _input(event: InputEvent) -> void:
 		return
 	# Consume shortcuts before focused buttons can also handle them.
 	get_viewport().set_input_as_handled()
-	if event.echo:
+	if _gate_action(event, action):
 		return
+	_shortcut(action)
+
+func _gate_action(event: InputEventKey, action: Variant) -> bool:
+	if event.echo:
+		return true
 	if background_only:
 		toggle_background()
-		return
+		return true
 	if chapter_intro and action != "library":
 		_finish_intro()
-		return
+		return true
+	return false
+
+func _shortcut(action: String) -> void:
 	match action:
 		"left", "right":
 			_turn_from_side(action == "right")
@@ -189,24 +199,34 @@ func _turn(delta: int, automatic := false) -> void:
 		_finish_intro()
 		return
 	if delta > 0:
-		if _at_end():
-			# Prevent leave_page() from saving the final spoken line over the restart.
-			reading = false
-			if state.has_section_key("book", "spoken_line"):
-				state.erase_section_key("book", "spoken_line")
-			position_index = 0
-			image_index = 0 if image_count(0) else -1
-			_save("resume")
-			helpers.library._library()
+		if not _turn_forward():
 			return
-		if image_index >= 0:
-			image_index += 1
-			if image_index >= image_count(position_index):
-				image_index = -1
-		else:
-			position_index = view.next_position()
-			image_index = 0 if image_count(position_index) else -1
-	elif image_index > 0:
+	elif not _turn_backward():
+		return
+	_present_page(delta > 0, automatic and position_index == view.group_end)
+
+func _turn_forward() -> bool:
+	if _at_end():
+		# Prevent leave_page() from saving the final spoken line over the restart.
+		reading = false
+		if state.has_section_key("book", "spoken_line"):
+			state.erase_section_key("book", "spoken_line")
+		position_index = 0
+		image_index = 0 if image_count(0) else -1
+		_save("resume")
+		helpers.library._library()
+		return false
+	if image_index >= 0:
+		image_index += 1
+		if image_index >= image_count(position_index):
+			image_index = -1
+	else:
+		position_index = view.next_position()
+		image_index = 0 if image_count(position_index) else -1
+	return true
+
+func _turn_backward() -> bool:
+	if image_index > 0:
 		image_index -= 1
 	elif image_index == -1 and image_count(view.group_start):
 		position_index = view.group_start
@@ -215,8 +235,8 @@ func _turn(delta: int, automatic := false) -> void:
 		position_index = view.previous_position()
 		image_index = -1
 	else:
-		return
-	_present_page(delta > 0, automatic and position_index == view.group_end)
+		return false
+	return true
 
 func _present_page(allow_intro: bool, continuous := false) -> void:
 	if allow_intro and image_index < 0 and not chapter_titles.is_empty():
@@ -252,13 +272,16 @@ func _tap(event: InputEvent, source: Control, forward_only := false) -> void:
 			if forward_only or settings.tap_mode == Settings.TapMode.ADVANCE:
 				_turn(1)
 				return
-			# Use the whole reader, even when an illustration shares the text area.
-			var bounds := helpers.page.get_global_rect()
-			var from_edge := tap_start.x - bounds.position.x
-			var follow_direction: bool = settings.tap_mode == Settings.TapMode.DIRECTION
-			if settings.tap_mode == Settings.TapMode.RIGHT or (follow_direction and view.vertical_active()):
-				from_edge = bounds.end.x - tap_start.x
-			_turn(-1 if from_edge < bounds.size.x * BACK_TAP_FRACTION else 1)
+			_turn(_tap_direction())
+
+func _tap_direction() -> int:
+	# Use the whole reader, even when an illustration shares the text area.
+	var bounds := helpers.page.get_global_rect()
+	var from_edge := tap_start.x - bounds.position.x
+	var follow_direction: bool = settings.tap_mode == Settings.TapMode.DIRECTION
+	if settings.tap_mode == Settings.TapMode.RIGHT or (follow_direction and view.vertical_active()):
+		from_edge = bounds.end.x - tap_start.x
+	return -1 if from_edge < bounds.size.x * BACK_TAP_FRACTION else 1
 
 func _supports_vertical() -> bool:
 	for text in passages:
@@ -292,9 +315,9 @@ func open_book(id: String) -> void:
 	state = ConfigFile.new()
 	var path := "user://" + id
 	var is_srt := FileAccess.file_exists(path + ".srt")
-	var book = SRT.new() if is_srt else EPUB.new()
+	var book: Variant = SRT.new() if is_srt else EPUB.new()
 	if state.load(path + ".cfg") != OK or not book.read_book(path + (".srt" if is_srt else ".epub")):
-		helpers._message("Could not read this book.")
+		Helpers._message("Could not read this book.")
 		return
 	book_id = id
 	passages = book.passages
@@ -302,40 +325,49 @@ func open_book(id: String) -> void:
 	subtitles = book if is_srt else null
 	audio_path = helpers.library.audio_for(id, state) if is_srt else ""
 	if is_srt:
-		image_pages.clear()
-		ruby_pages.clear()
-		contents_starts.clear()
-		contents_ends.clear()
-		chapter_end = passages.size()
-		subtitles.read_audio_chapters(audio_path)
-		chapter_titles = subtitles.chapter_titles
-		chapter_starts = PackedInt32Array([0]) if chapter_titles.is_empty() else subtitles.chapter_starts
+		_load_srt()
 	else:
-		image_pages = book.image_pages
-		ruby_pages = book.ruby_pages
-		chapter_starts = book.chapter_starts
-		chapter_titles = book.chapter_titles
-		contents_starts = book.contents_starts
-		contents_ends = book.contents_ends
-		chapter_end = book.chapter_end
+		_load_epub(book)
 	_furigana_done.clear()
+	_apply_book_config(id)
+	_resume_book(true)
+
+func _load_srt() -> void:
+	image_pages.clear()
+	ruby_pages.clear()
+	contents_starts.clear()
+	contents_ends.clear()
+	chapter_end = passages.size()
+	subtitles.read_audio_chapters(audio_path)
+	chapter_titles = subtitles.chapter_titles
+	chapter_starts = PackedInt32Array([0]) if chapter_titles.is_empty() else subtitles.chapter_starts
+
+func _load_epub(book: EPUB) -> void:
+	image_pages = book.image_pages
+	ruby_pages = book.ruby_pages
+	chapter_starts = book.chapter_starts
+	chapter_titles = book.chapter_titles
+	contents_starts = book.contents_starts
+	contents_ends = book.contents_ends
+	chapter_end = book.chapter_end
+
+func _apply_book_config(id: String) -> void:
 	config = BookConfig.new()
 	if state.get_value("book", "config_enabled", true):
 		var error := config.read_config(id, passages.size())
 		if not error.is_empty():
 			config = BookConfig.new()
-			helpers._message("Book config not applied: " + error)
+			Helpers._message("Book config not applied: " + error)
 		elif not config.problems.is_empty():
 			for p in config.problems:
 				push_warning("Book config: " + p)
-			helpers._message("Book config applied; skipped %d invalid item%s." % [
+			Helpers._message("Book config applied; skipped %d invalid item%s." % [
 				config.problems.size(), "" if config.problems.size() == 1 else "s"])
 	for index in config.lines:
 		if config.lines[index].has("image"):
 			if not image_pages.has(index):
 				image_pages[index] = []
 			image_pages[index].append("config://" + str(index))
-	_resume_book(true)
 
 func _furigana_text(index: int) -> String:
 	var spans := ruby_for(index)
@@ -385,14 +417,7 @@ func _show_text(reflow := false, continuous := false) -> void:
 	if not reflow:
 		_apply_scene(config.lines.get(position_index, {}))
 	if image_index >= 0:
-		narration.cancel()
-		if has_voice():
-			replay.disabled = true
-		view.show_image(position_index, image_pages[position_index][image_index])
-		progress.text = "Image"
-		next.text = "Finish" if _at_end() else "Next"
-		_save("resume")
-		_schedule_autoplay()
+		_show_image_page()
 		return
 	# Count starts at or before this passage, including the first line of a chapter.
 	var chapter := chapter_starts.bsearch(position_index, false)
@@ -401,22 +426,23 @@ func _show_text(reflow := false, continuous := false) -> void:
 	if has_voice():
 		replay.disabled = not _line_voiced()
 	progress.text = "%d / %d" % [view.group_end, passages.size()]
-	if not subtitles:
-		if chapter == 0:
-			chapter_label.text = "Front matter"
-		elif position_index >= chapter_end:
-			chapter_label.text = "Back matter"
-		else:
-			chapter_label.text = "Chapter %d / %d" % [chapter, chapter_starts.size()]
+	_update_chapter_label(chapter)
 	next.text = "Finish" if _at_end() else "Next"
 	if reflow:
-		if view.group_end != previous_end:
-			_schedule_autoplay()
-			if _line_voiced() and narration.want_active and not narration.completed:
-				_update_voice_range()
-			elif narration.speaking:
-				_play_voice()
+		_reflow_voice(previous_end)
 		return
+	_after_show(new_text, continuous)
+
+func _reflow_voice(previous_end: int) -> void:
+	if view.group_end == previous_end:
+		return
+	_schedule_autoplay()
+	if _line_voiced() and narration.want_active and not narration.completed:
+		_update_voice_range()
+	elif narration.speaking:
+		_play_voice()
+
+func _after_show(new_text: String, continuous: bool) -> void:
 	_schedule_autoplay()
 	if subtitles and state.has_section_key("book", "spoken_line"):
 		state.erase_section_key("book", "spoken_line")
@@ -425,16 +451,41 @@ func _show_text(reflow := false, continuous := false) -> void:
 		_play_voice(continuous)
 	else:
 		narration.cancel()
-	if settings.auto_copy and DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
-		if settings.fill_enabled():
-			# Let the containers settle before copying the fitted page.
-			var current_view := scroll
-			await get_tree().process_frame
-			if not reading or current_view != scroll or image_index >= 0:
-				return
-			new_text = view.passage_separator.join(passages.slice(view.group_start, view.group_end))
-		if DisplayServer.clipboard_get() != new_text:
-			DisplayServer.clipboard_set(new_text)
+	if settings.auto_copy:
+		_copy_page(new_text)
+
+func _show_image_page() -> void:
+	narration.cancel()
+	if has_voice():
+		replay.disabled = true
+	view.show_image(position_index, image_pages[position_index][image_index])
+	progress.text = "Image"
+	next.text = "Finish" if _at_end() else "Next"
+	_save("resume")
+	_schedule_autoplay()
+
+func _update_chapter_label(chapter: int) -> void:
+	if subtitles:
+		return
+	if chapter == 0:
+		chapter_label.text = "Front matter"
+	elif position_index >= chapter_end:
+		chapter_label.text = "Back matter"
+	else:
+		chapter_label.text = "Chapter %d / %d" % [chapter, chapter_starts.size()]
+
+func _copy_page(new_text: String) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+		return
+	if settings.fill_enabled():
+		# Let the containers settle before copying the fitted page.
+		var current_view := scroll
+		await get_tree().process_frame
+		if not reading or current_view != scroll or image_index >= 0:
+			return
+		new_text = view.passage_separator.join(passages.slice(view.group_start, view.group_end))
+	if DisplayServer.clipboard_get() != new_text:
+		DisplayServer.clipboard_set(new_text)
 
 func _play_voice(continuous := false) -> void:
 	if not _line_voiced():
@@ -445,12 +496,7 @@ func _play_voice(continuous := false) -> void:
 	narration.volume_linear = (settings.voice_volume / 100.0) * (percent / 100.0)
 	var clip: String = line.get("voice", "")
 	if clip:
-		var stream := BookConfig.audio(clip)
-		if stream:
-			narration.play_clip(stream)
-		else:
-			_toggle_voice()
-			helpers._message("Could not play the voice clip: " + clip.get_file())
+		_play_voice_clip(clip)
 		return
 	if continuous and narration.want_active and narration.end > narration.advance:
 		_update_voice_range()
@@ -464,14 +510,25 @@ func _play_voice(continuous := false) -> void:
 		if request != narration.generation:
 			return
 	if audio_path.is_empty():
-		var lines := passages.slice(view.group_start, view.group_end)
-		if settings.tts_furigana:
-			for i in range(view.group_start, view.group_end):
-				lines[i - view.group_start] = _furigana_text(i)
-		var text := "\n".join(lines)
-		narration.speak(text, speech_voice, roundi(settings.voice_volume * percent / 100.0))
+		_speak_page(percent)
 	else:
 		_update_voice_range(true)
+
+func _play_voice_clip(clip: String) -> void:
+	var stream := BookConfig.audio(clip)
+	if stream:
+		narration.play_clip(stream)
+	else:
+		_toggle_voice()
+		Helpers._message("Could not play the voice clip: " + clip.get_file())
+
+func _speak_page(percent: int) -> void:
+	var lines := passages.slice(view.group_start, view.group_end)
+	if settings.tts_furigana:
+		for i in range(view.group_start, view.group_end):
+			lines[i - view.group_start] = _furigana_text(i)
+	var text := "\n".join(lines)
+	narration.speak(text, speech_voice, roundi(settings.voice_volume * percent / 100.0))
 
 func _update_voice_range(start_playback := false) -> void:
 	# Refits and automatic turns move the cue marker, not the audio cursor.
@@ -497,16 +554,16 @@ func _toggle_voice() -> void:
 func _voice_failed() -> void:
 	_toggle_voice()
 	if audio_path.is_empty():
-		helpers._message("Could not play the selected speech voice. Choose another voice in Settings > Playback.")
+		Helpers._message("Could not play the selected speech voice. Choose another voice in Settings > Playback.")
 		return
-	helpers._message("Could not play the M4B. Check that FFmpeg is on PATH " \
+	Helpers._message("Could not play the M4B. Check that FFmpeg is on PATH " \
 		+ "and the audio is readable. You can still read the SRT.")
 
 func _save(slot: String) -> void:
 	state.set_value("saves", slot, position_index)
 	state.set_value("images", slot, image_index)
 	if state.save("user://" + book_id + ".cfg") != OK:
-		helpers._message("Could not save reading position.")
+		Helpers._message("Could not save reading position.")
 
 func _chapters() -> void:
 	helpers._clear()

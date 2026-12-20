@@ -6,6 +6,13 @@ const BLOCKS = ["p", "div", "li", "br", "h1", "h2", "h3", "h4", "h5", "h6",
 const RUBY_OPEN := "\uE000"
 const RUBY_MID := "\uE001"
 const RUBY_CLOSE := "\uE002"
+const JA_CHUNK := 72
+const JA_SENTENCE := 70
+const EN_CHUNK := 220
+const EN_SENTENCE := 218
+const EN_MIN_CUT := 80
+const GAIJI_ALT_MAX := 8
+const BACK_MATTER = ["あとがき", "後書き", "afterword", "奥付", "colophon"]
 
 var title := ""
 var passages := PackedStringArray()
@@ -36,57 +43,71 @@ func read_book(path: String) -> bool:
 	if not package.is_empty():
 		var spine := _reading_order(package)
 		var toc := _toc_entries()
-		var sections := {}
-		var named := {}
-		for chapter in spine:
-			var start := passages.size()
-			_anchors.clear()
-			_links.clear()
-			_toc_blocks.clear()
-			_read_chapter(chapter)
-			if passages.size() == start:
-				continue
-			var targets := {}
-			for fragment in toc.get(chapter, {}):
-				var index: int = _anchors.get(fragment, start)
-				if index < passages.size():
-					targets[index] = toc[chapter][fragment]
-			_find_contents(start, targets)
-			var visible := start
-			while _hidden(visible):
-				visible = contents_ends[contents_starts.bsearch(visible, false) - 1]
-			if visible >= passages.size():
-				continue
-			sections[visible] = "Chapter %d" % (sections.size() + 1)
-			var numbered := false
-			for index in targets:
-				var label: String = targets[index]
-				if _contents.search(label) or _hidden(index):
-					continue
-				named[index] = label
-				if _numbered.search(label):
-					numbered = true
-			if numbered:
-				chapter_end = passages.size()
-			elif chapter_end == start and chapter_end > 0:
-				# A chapter can continue in unlinked files. Stop at back matter,
-				# including afterwords omitted from the navigation document.
-				var heading := passages[start].strip_edges().to_lower()
-				if not toc.has(chapter) and heading not in ["あとがき", "後書き", "afterword", "奥付", "colophon"]:
-					chapter_end = passages.size()
-		var titles := {}
-		for index in named:
-			if _numbered.search(named[index]):
-				titles[index] = named[index]
-		if titles.is_empty():
-			titles = named if not named.is_empty() else sections
-			chapter_end = passages.size()
-		chapter_starts = PackedInt32Array(titles.keys())
-		chapter_starts.sort()
-		for index in chapter_starts:
-			chapter_titles.append(titles[index])
+		_collect_titles(spine, toc)
 	_zip.close()
 	return not passages.is_empty() and not chapter_starts.is_empty()
+
+func _collect_titles(spine: PackedStringArray, toc: Dictionary) -> void:
+	var sections := {}
+	var named := {}
+	for chapter in spine:
+		_process_chapter(chapter, toc, sections, named)
+	var titles := {}
+	for index in named:
+		if _numbered.search(named[index]):
+			titles[index] = named[index]
+	if titles.is_empty():
+		titles = named if not named.is_empty() else sections
+		chapter_end = passages.size()
+	chapter_starts = PackedInt32Array(titles.keys())
+	chapter_starts.sort()
+	for index in chapter_starts:
+		chapter_titles.append(titles[index])
+
+func _process_chapter(chapter: String, toc: Dictionary, sections: Dictionary,
+		named: Dictionary) -> void:
+	var start := passages.size()
+	_anchors.clear()
+	_links.clear()
+	_toc_blocks.clear()
+	_read_chapter(chapter)
+	if passages.size() == start:
+		return
+	var targets := _anchor_targets(chapter, toc, start)
+	_find_contents(start, targets)
+	var visible := start
+	while _hidden(visible):
+		visible = contents_ends[contents_starts.bsearch(visible, false) - 1]
+	if visible >= passages.size():
+		return
+	sections[visible] = "Chapter %d" % (sections.size() + 1)
+	if _number_targets(targets, named):
+		chapter_end = passages.size()
+	elif chapter_end == start and chapter_end > 0:
+		# A chapter can continue in unlinked files. Stop at back matter,
+		# including afterwords omitted from the navigation document.
+		var heading := passages[start].strip_edges().to_lower()
+		if not toc.has(chapter) and heading not in BACK_MATTER:
+			chapter_end = passages.size()
+
+func _number_targets(targets: Dictionary, named: Dictionary) -> bool:
+	var numbered := false
+	for index in targets:
+		var label: String = targets[index]
+		if _contents.search(label) or _hidden(index):
+			continue
+		named[index] = label
+		if _numbered.search(label):
+			numbered = true
+	return numbered
+
+func _anchor_targets(chapter: String, toc: Dictionary, start: int) -> Dictionary:
+	var targets := {}
+	for fragment in toc.get(chapter, {}):
+		var index: int = _anchors.get(fragment, start)
+		if index < passages.size():
+			targets[index] = toc[chapter][fragment]
+	return targets
 
 func _hidden(index: int) -> bool:
 	var pos := contents_starts.bsearch(index, false)
@@ -106,15 +127,19 @@ func _find_contents(start: int, targets: Dictionary) -> void:
 		if not listed and not _contents.search(heading):
 			index += 1
 			continue
-		var end := index + 1
-		while end < passages.size() and not targets.has(end):
-			if not _links.has(end) and not _numbered.search(passages[end]):
-				break
-			end += 1
+		var end := _contents_end(index, targets)
 		if end > index + 1 or listed:
 			contents_starts.append(index)
 			contents_ends.append(end)
 		index = end
+
+func _contents_end(index: int, targets: Dictionary) -> int:
+	var end := index + 1
+	while end < passages.size() and not targets.has(end):
+		if not _links.has(end) and not _numbered.search(passages[end]):
+			break
+		end += 1
+	return end
 
 func _package_path() -> String:
 	var xml := XMLParser.new()
@@ -136,73 +161,121 @@ func _reading_order(package: String) -> PackedStringArray:
 	if xml.open_buffer(_zip.read_file(package)) != OK:
 		return spine
 	while xml.read() == OK:
-		match xml.get_node_type():
-			XMLParser.NODE_ELEMENT:
-				match _tag(xml):
-					"title":
-						in_title = title.is_empty()
-					"item":
-						var href := xml.get_named_attribute_value_safe("href").get_slice("#", 0)
-						var id := xml.get_named_attribute_value_safe("id")
-						manifest[id] = package.get_base_dir().path_join(href.uri_decode()).simplify_path()
-						if "nav" in xml.get_named_attribute_value_safe("properties").split(" "):
-							_nav_path = manifest[id]
-						if xml.get_named_attribute_value_safe("media-type") == "application/x-dtbncx+xml":
-							_ncx_path = manifest[id]
-					"itemref":
-						var id := xml.get_named_attribute_value_safe("idref")
-						if manifest.has(id):
-							spine.append(manifest[id])
-			XMLParser.NODE_TEXT:
-				if in_title:
-					title += xml.get_node_data().strip_edges()
-			XMLParser.NODE_ELEMENT_END:
-				if _tag(xml) == "title":
-					in_title = false
+		var kind := xml.get_node_type()
+		if kind == XMLParser.NODE_ELEMENT:
+			var flag: Variant = _opf_element(xml, package, manifest, spine)
+			if flag != null:
+				in_title = flag
+		elif kind == XMLParser.NODE_TEXT:
+			if in_title:
+				title += xml.get_node_data().strip_edges()
+		elif kind == XMLParser.NODE_ELEMENT_END:
+			if _tag(xml) == "title":
+				in_title = false
 	return spine
 
+func _opf_element(xml: XMLParser, package: String, manifest: Dictionary,
+		spine: PackedStringArray) -> Variant:
+	match _tag(xml):
+		"title":
+			return title.is_empty()
+		"item":
+			var href := xml.get_named_attribute_value_safe("href").get_slice("#", 0)
+			var id := xml.get_named_attribute_value_safe("id")
+			manifest[id] = package.get_base_dir().path_join(href.uri_decode()).simplify_path()
+			if "nav" in xml.get_named_attribute_value_safe("properties").split(" "):
+				_nav_path = manifest[id]
+			if xml.get_named_attribute_value_safe("media-type") == "application/x-dtbncx+xml":
+				_ncx_path = manifest[id]
+		"itemref":
+			var id := xml.get_named_attribute_value_safe("idref")
+			if manifest.has(id):
+				spine.append(manifest[id])
+	return null
+
 func _toc_entries() -> Dictionary:
-	var entries := {}
+	var source := _ncx_path if _nav_path.is_empty() else _nav_path
+	if source.is_empty():
+		return {}
 	var xml := XMLParser.new()
-	var ncx := _nav_path.is_empty()
-	var source := _ncx_path if ncx else _nav_path
-	if source.is_empty() or xml.open_buffer(_zip.read_file(source)) != OK:
-		return entries
-	var in_toc := false
-	var in_label := false
-	var href := ""
-	var label := ""
+	if xml.open_buffer(_zip.read_file(source)) != OK:
+		return {}
+	if _nav_path.is_empty():
+		return _ncx_entries(xml, source)
+	return _nav_entries(xml, source)
+
+func _ncx_entries(xml: XMLParser, source: String) -> Dictionary:
+	var state := {"entries": {}, "source": source, "in_toc": false,
+		"in_label": false, "href": "", "label": ""}
 	while xml.read() == OK:
-		match xml.get_node_type():
-			XMLParser.NODE_ELEMENT:
-				if ncx and _tag(xml) == "navmap":
-					in_toc = true
-				elif ncx and in_toc and _tag(xml) == "navlabel":
-					in_label = true
-					label = ""
-				elif ncx and in_toc and _tag(xml) == "content":
-					href = xml.get_named_attribute_value_safe("src")
-				elif _tag(xml) == "nav":
-					in_toc = "toc" in xml.get_named_attribute_value_safe("epub:type").split(" ")
-				elif in_toc and _tag(xml) == "a":
-					href = xml.get_named_attribute_value_safe("href")
-					label = ""
-			XMLParser.NODE_TEXT:
-				if in_label or href:
-					label += xml.get_node_data()
-			XMLParser.NODE_ELEMENT_END:
-				if _tag(xml) in ["nav", "navmap"] and in_toc:
-					break
-				if _tag(xml) == "navlabel":
-					in_label = false
-		if href and (ncx or (xml.get_node_type() == XMLParser.NODE_ELEMENT_END and _tag(xml) == "a")):
-			var file := href.get_slice("#", 0).uri_decode()
-			var path := source if file.is_empty() else source.get_base_dir().path_join(file).simplify_path()
-			if not entries.has(path):
-				entries[path] = {}
-			entries[path][href.get_slice("#", 1).uri_decode()] = _space.sub(label, " ", true).strip_edges()
-			href = ""
-	return entries
+		if _ncx_event(xml, state):
+			break
+	return state.entries
+
+func _ncx_event(xml: XMLParser, state: Dictionary) -> bool:
+	var kind := xml.get_node_type()
+	if kind == XMLParser.NODE_ELEMENT:
+		_ncx_element(xml, state)
+	elif kind == XMLParser.NODE_TEXT:
+		if state.in_label or not state.href.is_empty():
+			state.label += xml.get_node_data()
+	elif kind == XMLParser.NODE_ELEMENT_END:
+		var tag := _tag(xml)
+		if tag == "navmap" and state.in_toc:
+			return true
+		if tag == "navlabel":
+			state.in_label = false
+	if not state.href.is_empty():
+		_toc_link(state.entries, state.source, state.href, state.label)
+		state.href = ""
+	return false
+
+func _ncx_element(xml: XMLParser, state: Dictionary) -> void:
+	var tag := _tag(xml)
+	if tag == "navmap":
+		state.in_toc = true
+	elif state.in_toc and tag == "navlabel":
+		state.in_label = true
+		state.label = ""
+	elif state.in_toc and tag == "content":
+		state.href = xml.get_named_attribute_value_safe("src")
+
+func _nav_entries(xml: XMLParser, source: String) -> Dictionary:
+	var state := {"entries": {}, "source": source,
+		"in_toc": false, "href": "", "label": ""}
+	while xml.read() == OK:
+		if _nav_event(xml, state):
+			break
+	return state.entries
+
+func _nav_event(xml: XMLParser, state: Dictionary) -> bool:
+	var kind := xml.get_node_type()
+	if kind == XMLParser.NODE_ELEMENT:
+		_nav_element(xml, state)
+	elif kind == XMLParser.NODE_TEXT:
+		if not state.href.is_empty():
+			state.label += xml.get_node_data()
+	elif kind == XMLParser.NODE_ELEMENT_END:
+		if _tag(xml) == "nav" and state.in_toc:
+			return true
+		if not state.href.is_empty() and _tag(xml) == "a":
+			_toc_link(state.entries, state.source, state.href, state.label)
+			state.href = ""
+	return false
+
+func _nav_element(xml: XMLParser, state: Dictionary) -> void:
+	if _tag(xml) == "nav":
+		state.in_toc = "toc" in xml.get_named_attribute_value_safe("epub:type").split(" ")
+	elif state.in_toc and _tag(xml) == "a":
+		state.href = xml.get_named_attribute_value_safe("href")
+		state.label = ""
+
+func _toc_link(entries: Dictionary, source: String, href: String, label: String) -> void:
+	var file := href.get_slice("#", 0).uri_decode()
+	var path := source if file.is_empty() else source.get_base_dir().path_join(file).simplify_path()
+	if not entries.has(path):
+		entries[path] = {}
+	entries[path][href.get_slice("#", 1).uri_decode()] = _space.sub(label, " ", true).strip_edges()
 
 static func _encode_ruby(events: Array) -> String:
 	var result := ""
@@ -263,7 +336,7 @@ func _load_gaiji() -> void:
 	var path := "res://gaiji.json"
 	if not FileAccess.file_exists(path):
 		return
-	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if parsed is Dictionary:
 		_gaiji = parsed
 
@@ -274,7 +347,7 @@ static func _img_src(xml: XMLParser, tag: String) -> String:
 	return src.get_slice("#", 0).uri_decode()
 
 func _gaiji_char(zip_path: String, src: String, alt: String) -> String:
-	if not alt.is_empty() and alt.length() <= 8:
+	if not alt.is_empty() and alt.length() <= GAIJI_ALT_MAX:
 		return alt
 	for key in [src, src.get_file(), zip_path.get_file()]:
 		var mapped: String = _gaiji.get(key, "")
@@ -298,138 +371,181 @@ func _read_chapter(path: String) -> void:
 	var xml := XMLParser.new()
 	if xml.open_buffer(_zip.read_file(path)) != OK:
 		return
-	var body := false
-	var skip := ""
-	var text := ""
-	var ruby_events := []
-	var ruby_depth := 0
-	var ruby_role := "base"
-	var toc_start := -1
-	var toc_depth := 0
+	var state := {"body": false, "skip": "", "text": "", "ruby_depth": 0,
+		"ruby_role": "base", "ruby_events": [], "toc_start": -1, "toc_depth": 0}
 	while xml.read() == OK:
 		var kind := xml.get_node_type()
-		if kind == XMLParser.NODE_TEXT and body and skip.is_empty():
-			var data := xml.get_node_data()
-			if ruby_depth == 0:
-				text += data
-			elif not data.strip_edges().is_empty():
-				ruby_events.append({"type": ruby_role, "text": data.strip_edges()})
-		elif kind == XMLParser.NODE_ELEMENT or kind == XMLParser.NODE_ELEMENT_END:
-			var tag := _tag(xml)
-			if tag == "body":
-				body = kind == XMLParser.NODE_ELEMENT
-			if not body:
-				continue
-			if tag == "ruby":
-				if kind == XMLParser.NODE_ELEMENT:
-					ruby_depth += 1
-					if ruby_depth == 1:
-						ruby_events.clear()
-						ruby_role = "base"
-				else:
-					ruby_depth = maxi(0, ruby_depth - 1)
-					if ruby_depth == 0:
-						text += _encode_ruby(ruby_events)
-				continue
-			if ruby_depth > 0:
-				if kind == XMLParser.NODE_ELEMENT:
-					if tag == "rt":
-						ruby_role = "reading"
-					elif tag == "rp":
-						ruby_role = "ignore"
-					elif tag == "rb":
-						ruby_role = "base"
-					elif tag in ["img", "image"]:
-						var gsrc := _img_src(xml, tag)
-						var gpath := path.get_base_dir().path_join(gsrc).simplify_path()
-						ruby_events.append({"type": "base", "text": _gaiji_char(
-							gpath, gsrc, xml.get_named_attribute_value_safe("alt"))})
-				elif tag in ["rb", "rt", "rp"]:
-					ruby_role = "base"
-				continue
-			if kind == XMLParser.NODE_ELEMENT and not xml.is_empty():
-				if toc_depth > 0:
-					toc_depth += 1
-				elif "toc" in xml.get_named_attribute_value_safe("epub:type").split(" ") \
-						or xml.get_named_attribute_value_safe("role") == "doc-toc":
-					toc_start = passages.size()
-					toc_depth = 1
-			if kind == XMLParser.NODE_ELEMENT:
-				var id := xml.get_named_attribute_value_safe("id")
-				if not id.is_empty():
-					_anchors[id] = passages.size() + (1 if tag in BLOCKS and not text.strip_edges().is_empty() else 0)
-				if tag == "a" and xml.has_attribute("href"):
-					_links[passages.size()] = true
-			if kind == XMLParser.NODE_ELEMENT and ((tag == "img" and skip.is_empty()) or (tag == "image" and skip == "svg")):
-				var src := _img_src(xml, tag)
-				var image_path := path.get_base_dir().path_join(src).simplify_path()
-				if tag == "img" and not text.strip_edges().is_empty():
-					# Inline image inside a text run (gaiji): keep the character in
-					# the passage instead of splitting it into an illustration page.
-					text += _gaiji_char(image_path, src,
-						xml.get_named_attribute_value_safe("alt"))
-				elif src.get_extension().to_lower() in ["png", "jpg", "jpeg", "gif"] and _zip.file_exists(image_path):
-					# Anchor to the following passage without renumbering existing saves.
-					var index := passages.size()
-					if not image_pages.has(index):
-						image_pages[index] = []
-					image_pages[index].append(image_path)
-			elif not skip.is_empty():
-				if tag == skip and kind == XMLParser.NODE_ELEMENT_END:
-					skip = ""
-			elif tag in ["style", "script", "svg"] and kind == XMLParser.NODE_ELEMENT and not xml.is_empty():
-				skip = tag
-			elif tag in BLOCKS:
-				_add_text(text)
-				text = ""
-			if kind == XMLParser.NODE_ELEMENT_END and toc_depth > 0:
-				toc_depth -= 1
-				if toc_depth == 0 and passages.size() > toc_start:
-					_toc_blocks[toc_start] = passages.size()
-	_add_text(text)
+		if kind == XMLParser.NODE_TEXT:
+			_chapter_text(xml, state)
+			continue
+		if kind != XMLParser.NODE_ELEMENT and kind != XMLParser.NODE_ELEMENT_END:
+			continue
+		var tag := _tag(xml)
+		if tag == "body":
+			state.body = kind == XMLParser.NODE_ELEMENT
+		if not state.body:
+			continue
+		if _ruby_tag(tag, kind, path, xml, state):
+			continue
+		_chapter_tag(tag, kind, path, xml, state)
+	_add_text(state.text)
+
+func _chapter_text(xml: XMLParser, state: Dictionary) -> void:
+	if not state.body or not state.skip.is_empty():
+		return
+	var data := xml.get_node_data()
+	if state.ruby_depth == 0:
+		state.text += data
+	elif not data.strip_edges().is_empty():
+		state.ruby_events.append({"type": state.ruby_role, "text": data.strip_edges()})
+
+func _ruby_tag(tag: String, kind: int, path: String, xml: XMLParser,
+		state: Dictionary) -> bool:
+	if tag == "ruby":
+		_ruby_depth(kind, state)
+		return true
+	if state.ruby_depth == 0:
+		return false
+	if kind == XMLParser.NODE_ELEMENT:
+		_ruby_element(tag, path, xml, state)
+	elif tag in ["rb", "rt", "rp"]:
+		state.ruby_role = "base"
+	return true
+
+func _ruby_depth(kind: int, state: Dictionary) -> void:
+	if kind == XMLParser.NODE_ELEMENT:
+		state.ruby_depth += 1
+		if state.ruby_depth == 1:
+			state.ruby_events.clear()
+			state.ruby_role = "base"
+	else:
+		state.ruby_depth = maxi(0, state.ruby_depth - 1)
+		if state.ruby_depth == 0:
+			state.text += _encode_ruby(state.ruby_events)
+
+func _ruby_element(tag: String, path: String, xml: XMLParser, state: Dictionary) -> void:
+	if tag == "rt":
+		state.ruby_role = "reading"
+	elif tag == "rp":
+		state.ruby_role = "ignore"
+	elif tag == "rb":
+		state.ruby_role = "base"
+	elif tag in ["img", "image"]:
+		var gsrc := _img_src(xml, tag)
+		var gpath := path.get_base_dir().path_join(gsrc).simplify_path()
+		state.ruby_events.append({"type": "base", "text": _gaiji_char(
+			gpath, gsrc, xml.get_named_attribute_value_safe("alt"))})
+
+func _chapter_tag(tag: String, kind: int, path: String, xml: XMLParser,
+		state: Dictionary) -> void:
+	if kind == XMLParser.NODE_ELEMENT:
+		_chapter_element(tag, path, xml, state)
+	elif kind == XMLParser.NODE_ELEMENT_END:
+		_chapter_element_end(tag, state)
+
+func _toc_enter(xml: XMLParser, state: Dictionary) -> void:
+	if state.toc_depth > 0:
+		state.toc_depth += 1
+		return
+	var nav := "toc" in xml.get_named_attribute_value_safe("epub:type").split(" ")
+	if nav or xml.get_named_attribute_value_safe("role") == "doc-toc":
+		state.toc_start = passages.size()
+		state.toc_depth = 1
+
+func _chapter_element(tag: String, path: String, xml: XMLParser, state: Dictionary) -> void:
+	if not xml.is_empty():
+		_toc_enter(xml, state)
+	_anchor(tag, xml, state)
+	if (tag == "img" and state.skip.is_empty()) or (tag == "image" and state.skip == "svg"):
+		_chapter_image(tag, path, xml, state)
+	elif not state.skip.is_empty():
+		pass
+	elif tag in ["style", "script", "svg"] and not xml.is_empty():
+		state.skip = tag
+	elif tag in BLOCKS:
+		_add_text(state.text)
+		state.text = ""
+
+func _anchor(tag: String, xml: XMLParser, state: Dictionary) -> void:
+	var id := xml.get_named_attribute_value_safe("id")
+	if not id.is_empty():
+		_anchors[id] = passages.size() + (1 if tag in BLOCKS and not state.text.strip_edges().is_empty() else 0)
+	if tag == "a" and xml.has_attribute("href"):
+		_links[passages.size()] = true
+
+func _chapter_element_end(tag: String, state: Dictionary) -> void:
+	if not state.skip.is_empty():
+		if tag == state.skip:
+			state.skip = ""
+	elif tag in BLOCKS:
+		_add_text(state.text)
+		state.text = ""
+	if state.toc_depth > 0:
+		state.toc_depth -= 1
+		if state.toc_depth == 0 and passages.size() > state.toc_start:
+			_toc_blocks[state.toc_start] = passages.size()
+
+func _chapter_image(tag: String, path: String, xml: XMLParser, state: Dictionary) -> void:
+	var src := _img_src(xml, tag)
+	var image_path := path.get_base_dir().path_join(src).simplify_path()
+	if tag == "img" and not state.text.strip_edges().is_empty():
+		# Inline image inside a text run (gaiji): keep the character in
+		# the passage instead of splitting it into an illustration page.
+		state.text += _gaiji_char(image_path, src,
+			xml.get_named_attribute_value_safe("alt"))
+	elif src.get_extension().to_lower() in ["png", "jpg", "jpeg", "gif"] 			and _zip.file_exists(image_path):
+		# Anchor to the following passage without renumbering existing saves.
+		var index := passages.size()
+		if not image_pages.has(index):
+			image_pages[index] = []
+		image_pages[index].append(image_path)
+
+func _split_text(text: String) -> PackedStringArray:
+	var chunks := PackedStringArray()
+	if text.contains("。"):
+		while text.length() > JA_CHUNK:
+			var end := text.rfind("。", JA_SENTENCE) + 1
+			if end == 0:
+				end = JA_SENTENCE + 1
+			if text[end] == "」":
+				end += 1
+			chunks.append(text.left(end))
+			text = text.substr(end).strip_edges()
+	while text.length() > EN_CHUNK:
+		var cut := text.rfind(". ", EN_SENTENCE) + 1
+		if cut < EN_MIN_CUT:
+			cut = text.rfind(" ", EN_CHUNK)
+		if cut < 1:
+			cut = EN_CHUNK
+		chunks.append(text.left(cut))
+		text = text.substr(cut).strip_edges()
+	if not text.is_empty():
+		chunks.append(text)
+	return chunks
+
+static func _spans_in(spans: Array, start: int, end: int) -> Array:
+	var visible := []
+	for span in spans:
+		if span.start >= start and span.end <= end:
+			visible.append({
+				"start": span.start - start,
+				"end": span.end - start,
+				"reading": span.reading,
+			})
+	return visible
 
 func _add_text(raw: String) -> void:
 	var normalized := _space.sub(raw.replace("&nbsp;", " "), " ", true).strip_edges()
 	var parsed := _extract_ruby(normalized)
 	var text: String = parsed.text
-	var spans: Array = parsed.spans
-	var chunks := PackedStringArray()
-	if text.contains("。"):
-		while text.length() > 72:
-			var end := text.rfind("。", 70) + 1
-			if end == 0:
-				end = 71
-			if text[end] == "」":
-				end += 1
-			chunks.append(text.left(end))
-			text = text.substr(end).strip_edges()
-	while text.length() > 220:
-		var cut := text.rfind(". ", 218) + 1
-		if cut < 80:
-			cut = text.rfind(" ", 220)
-		if cut < 1:
-			cut = 220
-		chunks.append(text.left(cut))
-		text = text.substr(cut).strip_edges()
-	if not text.is_empty():
-		chunks.append(text)
-
 	var cursor := 0
-	for chunk in chunks:
-		var offset: int = parsed.text.find(chunk, cursor)
+	for chunk in _split_text(text):
+		var offset: int = text.find(chunk, cursor)
 		if offset < 0:
 			offset = cursor
 		cursor = offset + chunk.length()
 		var index := passages.size()
 		passages.append(chunk)
-		var end := offset + chunk.length()
-		var visible := []
-		for span in spans:
-			if span.start >= offset and span.end <= end:
-				visible.append({
-					"start": span.start - offset,
-					"end": span.end - offset,
-					"reading": span.reading,
-				})
+		var visible := _spans_in(parsed.spans, offset, offset + chunk.length())
 		if not visible.is_empty():
 			ruby_pages[index] = visible

@@ -1,6 +1,6 @@
 extends Constants
 
-static func build_display(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
+static func build_display(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Background")
 	var picker := Helpers._picker(list)
 	picker.add_item("None")
@@ -9,17 +9,17 @@ static func build_display(options: Settings, list: VBoxContainer, helpers: Helpe
 	picker.select(options.backgrounds.find(options.background) + 1)
 	picker.item_selected.connect(func(index: int):
 		options.background = "" if index == 0 else options.backgrounds[index - 1]
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
 
 	if options._can_resize_window():
-		_window_options(options, list, helpers)
+		_window_options(options, list)
 
-static func build_audio(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
-	_speech_options(options, list, helpers)
+static func build_audio(options: Settings, list: VBoxContainer) -> void:
+	_speech_options(options, list)
 	_volume_slider(list, "Voice volume", options.voice_volume, func(percent: int):
 		options.voice_volume = percent
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
 	Helpers._label(list, "Background music")
 	if options.tracks.is_empty():
@@ -34,24 +34,20 @@ static func build_audio(options: Settings, list: VBoxContainer, helpers: Helpers
 		options._play_music("" if index == 0 else options.tracks[index - 1])
 		if index > 0 and options.music_track.is_empty():
 			picker.select(0)
-			helpers._message("Could not play this track.")
-		options._save_preferences(helpers)
+			Helpers._message("Could not play this track.")
+		options._save_preferences()
 	)
 
 	_volume_slider(list, "Music volume", options.music_volume, func(percent: int):
 		options._set_music_volume(percent)
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
 
-static func _speech_options(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
+static func _speech_options(options: Settings, list: VBoxContainer) -> void:
 	var voices := options.speech_voices()
-	var row := Helpers._row(list)
-	Helpers._label(row, "Text-to-speech")
-	var toggle := CheckButton.new()
-	toggle.custom_minimum_size.y = 46
-	toggle.button_pressed = options.tts_enabled
+	var toggle := Helpers._check_row(list, "Text-to-speech", options.tts_enabled,
+			func(_enabled: bool): pass)
 	toggle.disabled = voices.is_empty() and not OS.has_feature("windows")
-	row.add_child(toggle)
 	if toggle.disabled:
 		Helpers._label(list, "No speech voices available on this device.", 16)
 		return
@@ -59,6 +55,26 @@ static func _speech_options(options: Settings, list: VBoxContainer, helpers: Hel
 	var device_picker := _speech_picker(options, list)
 	device_picker.add_item("Automatic")
 	_add_voices(device_picker, voices, options.tts_voice)
+	var furigana := _furigana_check(options, list)
+	if OS.has_feature("windows"):
+		_sapi_voices(options, device_picker)
+	_wire_speech(options, toggle, device_picker, furigana)
+
+static func _wire_speech(options: Settings, toggle: CheckButton,
+		device_picker: OptionButton, furigana: CheckBox) -> void:
+	toggle.toggled.connect(func(enabled: bool):
+		options.tts_enabled = enabled
+		device_picker.disabled = not enabled
+		furigana.disabled = not enabled
+		options._save_preferences()
+	)
+	device_picker.item_selected.connect(func(_index: int):
+		options.tts_voice = device_picker.get_selected_metadata()
+		options._save_preferences()
+	)
+	device_picker.set_item_metadata(0, "")
+
+static func _furigana_check(options: Settings, list: VBoxContainer) -> CheckBox:
 	var furigana := CheckBox.new()
 	furigana.text = "Read furigana instead of kanji"
 	furigana.button_pressed = options.tts_furigana
@@ -66,30 +82,21 @@ static func _speech_options(options: Settings, list: VBoxContainer, helpers: Hel
 	list.add_child(furigana)
 	furigana.toggled.connect(func(enabled: bool):
 		options.tts_furigana = enabled
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
-	if OS.has_feature("windows"):
-		var target: WeakRef = weakref(device_picker)
-		var add_sapi := func():
-			var picker: OptionButton = target.get_ref()
-			if picker:
-				_add_voices(picker, options.windows_speech.voices, options.tts_voice, ", SAPI 5")
-		if options.windows_speech.voices.is_empty():
-			options.windows_speech.voices_ready.connect(add_sapi, CONNECT_ONE_SHOT)
-			options.windows_speech.start()
-		else:
-			add_sapi.call()
-	toggle.toggled.connect(func(enabled: bool):
-		options.tts_enabled = enabled
-		device_picker.disabled = not enabled
-		furigana.disabled = not enabled
-		options._save_preferences(helpers)
-	)
-	device_picker.item_selected.connect(func(_index: int):
-		options.tts_voice = device_picker.get_selected_metadata()
-		options._save_preferences(helpers)
-	)
-	device_picker.set_item_metadata(0, "")
+	return furigana
+
+static func _sapi_voices(options: Settings, device_picker: OptionButton) -> void:
+	var target: WeakRef = weakref(device_picker)
+	var add_sapi := func():
+		var picker: OptionButton = target.get_ref()
+		if picker:
+			_add_voices(picker, options.windows_speech.voices, options.tts_voice, ", SAPI 5")
+	if options.windows_speech.voices.is_empty():
+		options.windows_speech.voices_ready.connect(add_sapi, CONNECT_ONE_SHOT)
+		options.windows_speech.start()
+	else:
+		add_sapi.call()
 
 static func _speech_picker(options: Settings, list: VBoxContainer) -> OptionButton:
 	var picker := Helpers._picker(list)
@@ -117,7 +124,7 @@ static func _volume_slider(list: VBoxContainer, title: String, initial: int, cha
 	)
 	list.add_child(volume)
 
-static func _window_options(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
+static func _window_options(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Window size")
 	var sizes := Helpers._picker(list)
 	for preset in WINDOW_SIZES:
@@ -130,5 +137,5 @@ static func _window_options(options: Settings, list: VBoxContainer, helpers: Hel
 	sizes.item_selected.connect(func(index: int):
 		options.window_size = WINDOW_SIZES[index]
 		options._apply_window_size()
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)

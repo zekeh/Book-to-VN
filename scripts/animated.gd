@@ -43,64 +43,88 @@ static func _gif(path: String) -> Animated:
 	var source := ProjectSettings.globalize_path(path)
 	if not FileAccess.file_exists(source):
 		return null
+	var dir := "user://gif_cache/" + FileAccess.get_md5(source)
+	var frames := _gif_frames(source, dir)
+	if frames.is_empty():
+		return null
+	var anim := Animated.new()
+	for i in frames.count:
+		var image := Image.load_from_file(dir.path_join("frame_%04d.png" % (i + 1)))
+		if not image or image.is_empty():
+			return null
+		anim.frames.append(ImageTexture.create_from_image(image))
+		anim.durations.append(frames.durations[i] if i < frames.durations.size() else 100)
+	return anim
+
+static func _gif_frames(source: String, dir: String) -> Dictionary:
 	var size := 0
 	var handle := FileAccess.open(source, FileAccess.READ)
 	if handle:
 		size = handle.get_length()
 		handle.close()
 	var signature := "%s|%d|%d" % [source, FileAccess.get_modified_time(source), size]
-	var dir := "user://gif_cache/" + FileAccess.get_md5(source)
 	var meta := dir + ".cfg"
+	var cached := _gif_meta(meta, signature)
+	if cached.is_empty():
+		cached = _gif_decode(source, dir, meta, signature)
+	return cached
+
+static func _gif_meta(meta: String, signature: String) -> Dictionary:
+	if not FileAccess.file_exists(meta):
+		return {}
+	var info := ConfigFile.new()
+	if info.load(meta) != OK or info.get_value("src", "sig", "") != signature:
+		return {}
+	var count: int = info.get_value("src", "count", 0)
 	var durations := PackedInt32Array()
+	for value in str(info.get_value("src", "durations", "")).split(",", false):
+		durations.append(int(value))
+	if durations.size() != count or count == 0:
+		return {}
+	return {"count": count, "durations": durations}
+
+static func _gif_decode(source: String, dir: String, meta: String, signature: String) -> Dictionary:
+	var absolute := ProjectSettings.globalize_path(dir)
+	DirAccess.make_dir_recursive_absolute(absolute)
+	for file in DirAccess.get_files_at(absolute):
+		DirAccess.remove_absolute(absolute.path_join(file))
+	var args := PackedStringArray(["-y", "-v", "error", "-i", source, "-frames:v", "600",
+		"-vsync", "passthrough", absolute.path_join("frame_%04d.png")])
+	if OS.execute("ffmpeg", args, [], true) != 0:
+		return {}
+	var durations := _gif_durations(source)
 	var count := 0
-	var cached := FileAccess.file_exists(meta)
-	if cached:
-		var info := ConfigFile.new()
-		if info.load(meta) == OK and info.get_value("src", "sig", "") == signature:
-			count = info.get_value("src", "count", 0)
-			for value in str(info.get_value("src", "durations", "")).split(",", false):
-				durations.append(int(value))
-			cached = durations.size() == count and count > 0
-	if not cached:
-		var absolute := ProjectSettings.globalize_path(dir)
-		DirAccess.make_dir_recursive_absolute(absolute)
-		for file in DirAccess.get_files_at(absolute):
-			DirAccess.remove_absolute(absolute.path_join(file))
-		var args := PackedStringArray(["-y", "-v", "error", "-i", source, "-frames:v", "600",
-			"-vsync", "passthrough", absolute.path_join("frame_%04d.png")])
-		if OS.execute("ffmpeg", args, [], true) != 0:
-			return null
-		var probe_output: Array = []
-		OS.execute("ffprobe", ["-v", "error", "-select_streams", "v:0",
-			"-show_entries", "packet=duration_time", "-of", "csv=p=0", source], probe_output, true)
-		for line in str(probe_output[0] if probe_output.size() else "").split("\n"):
-			var seconds: float = line.strip_edges().to_float()
-			if seconds > 0:
-				durations.append(roundi(seconds * 1000.0))
-		count = 0
-		for file in DirAccess.get_files_at(absolute):
-			if file.begins_with("frame_") and file.get_extension() == "png":
-				count += 1
-		if count == 0:
-			return null
-		if durations.size() != count:
-			# ffprobe counts packets differently on some builds; keep timing usable.
-			durations.clear()
-			for i in count:
-				durations.append(100)
-		var info := ConfigFile.new()
-		info.set_value("src", "sig", signature)
-		info.set_value("src", "count", count)
-		var joined := PackedStringArray()
-		for ms in durations:
-			joined.append(str(ms))
-		info.set_value("src", "durations", ",".join(joined))
-		info.save(meta)
-	var anim := Animated.new()
-	for i in count:
-		var image := Image.load_from_file(dir.path_join("frame_%04d.png" % (i + 1)))
-		if not image or image.is_empty():
-			return null
-		anim.frames.append(ImageTexture.create_from_image(image))
-		anim.durations.append(durations[i] if i < durations.size() else 100)
-	return anim
+	for file in DirAccess.get_files_at(absolute):
+		if file.begins_with("frame_") and file.get_extension() == "png":
+			count += 1
+	if count == 0:
+		return {}
+	if durations.size() != count:
+		# ffprobe counts packets differently on some builds; keep timing usable.
+		durations.clear()
+		for i in count:
+			durations.append(100)
+	_gif_save_meta(meta, signature, count, durations)
+	return {"count": count, "durations": durations}
+
+static func _gif_save_meta(meta: String, signature: String, count: int,
+		durations: PackedInt32Array) -> void:
+	var info := ConfigFile.new()
+	info.set_value("src", "sig", signature)
+	info.set_value("src", "count", count)
+	var joined := PackedStringArray()
+	for ms in durations:
+		joined.append(str(ms))
+	info.set_value("src", "durations", ",".join(joined))
+	info.save(meta)
+
+static func _gif_durations(source: String) -> PackedInt32Array:
+	var durations := PackedInt32Array()
+	var probe_output: Array = []
+	OS.execute("ffprobe", ["-v", "error", "-select_streams", "v:0",
+		"-show_entries", "packet=duration_time", "-of", "csv=p=0", source], probe_output, true)
+	for line in str(probe_output[0] if probe_output.size() else "").split("\n"):
+		var seconds: float = line.strip_edges().to_float()
+		if seconds > 0:
+			durations.append(roundi(seconds * 1000.0))
+	return durations

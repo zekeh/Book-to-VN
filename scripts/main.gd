@@ -40,24 +40,46 @@ func _auto_import_books() -> void:
 		if not DirAccess.dir_exists_absolute(folder):
 			continue
 		for filename in DirAccess.get_files_at(folder):
-			var ext := filename.get_extension().to_lower()
-			if ext not in ["epub", "srt"]:
-				continue
-			var path := folder.path_join(filename)
-			var id := FileAccess.get_sha256(path)
-			if id.is_empty():
-				push_warning("Could not read %s" % path)
-				continue
-			if ext == "srt" and not SRT.matching_audio(path).is_empty():
-				helpers.library.subtitle_sources[id] = path
-			# Remember successful imports even after the user deletes the library copy.
-			if history.has_section_key("books", id):
-				continue
-			if FileAccess.file_exists("user://" + id + "." + ext) or _import_path(path, true):
-				history.set_value("books", id, true)
+			if _import_file(folder, filename, history):
 				changed = true
 	if changed and history.save(IMPORT_HISTORY) != OK:
 		push_warning("Could not save automatic import history.")
+
+func _import_file(folder: String, filename: String, history: ConfigFile) -> bool:
+	var ext := filename.get_extension().to_lower()
+	if ext not in ["epub", "srt"]:
+		return false
+	var path := folder.path_join(filename)
+	var id := FileAccess.get_sha256(path)
+	if id.is_empty():
+		push_warning("Could not read %s" % path)
+		return false
+	if ext == "srt" and not SRT.matching_audio(path).is_empty():
+		helpers.library.subtitle_sources[id] = path
+	# Remember successful imports even after the user deletes the library copy.
+	if history.has_section_key("books", id):
+		return false
+	if FileAccess.file_exists("user://" + id + "." + ext) or _import_path(path, true):
+		history.set_value("books", id, true)
+		return true
+	return false
+
+func _drop_duplicate(path: String, id: String, ext: String, automatic: bool) -> bool:
+	var signature := Library._content_signature(path, ext)
+	var duplicate := helpers.library._find_duplicate(id, ext, signature)
+	if duplicate.is_empty():
+		return false
+	DirAccess.remove_absolute(path)
+	if not automatic:
+		helpers.reader.open_book(duplicate)
+	return true
+
+func _verify_book(path: String, id: String, book: Variant, ext: String) -> String:
+	if FileAccess.get_sha256(path) == id and book.read_book(path):
+		return ""
+	if ext == "srt":
+		return "No timed subtitles found. Choose a UTF-8 SRT file."
+	return "No readable text found. Choose a DRM-free EPUB with XHTML chapters."
 
 func _scale_ui() -> void:
 	var window := get_window()
@@ -69,7 +91,7 @@ func _scale_ui() -> void:
 
 func _web_selected(args: Array) -> void:
 	if args[1] == null:
-		helpers._message("Could not read this file.")
+		Helpers._message("Could not read this file.")
 		return
 	_import_bytes(JavaScriptBridge.js_buffer_to_packed_byte_array(args[1]), args[0])
 
@@ -83,7 +105,7 @@ func _import_error(filename: String, reason: String, automatic: bool) -> bool:
 	if automatic:
 		push_warning("Skipped %s: %s" % [filename, reason])
 	else:
-		helpers._message(reason)
+		Helpers._message(reason)
 	return false
 
 func _import_bytes(data: PackedByteArray, filename: String, automatic := false, source := "") -> bool:
@@ -95,42 +117,59 @@ func _import_bytes(data: PackedByteArray, filename: String, automatic := false, 
 	hash_ctx.update(data)
 	var id := hash_ctx.finish().hex_encode()
 	var path := "user://" + id + "." + ext
-	var info := ConfigFile.new()
 	if FileAccess.file_exists(path):
-		if ext == "srt" and not source.is_empty() and info.load("user://" + id + ".cfg") == OK:
-			helpers.library.subtitle_sources[id] = source
-			info.set_value("book", "source", source)
-			if info.save("user://" + id + ".cfg") != OK:
-				return _import_error(filename, "Could not save subtitle location.", automatic)
-		if not automatic:
-			helpers.reader.open_book(id)
-		return true
+		return _existing_import(id, ext, filename, automatic, source)
+	return _store_import(data, id, ext, filename, automatic, source)
+
+func _existing_import(id: String, ext: String, filename: String, automatic: bool,
+		source: String) -> bool:
+	var info := ConfigFile.new()
+	if ext == "srt" and not source.is_empty() and info.load("user://" + id + ".cfg") == OK:
+		helpers.library.subtitle_sources[id] = source
+		info.set_value("book", "source", source)
+		if info.save("user://" + id + ".cfg") != OK:
+			return _import_error(filename, "Could not save subtitle location.", automatic)
+	if not automatic:
+		helpers.reader.open_book(id)
+	return true
+
+func _store_import(data: PackedByteArray, id: String, ext: String, filename: String,
+		automatic: bool, source: String) -> bool:
+	var path := "user://" + id + "." + ext
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	if not file:
 		return _import_error(filename, "No space to store this book.", automatic)
 	file.store_buffer(data)
 	file.close()
-	var book = SRT.new() if ext == "srt" else EPUB.new()
-	if FileAccess.get_sha256(path) != id or not book.read_book(path):
+	var book: Variant = SRT.new() if ext == "srt" else EPUB.new()
+	var error := _verify_book(path, id, book, ext)
+	if not error.is_empty():
 		DirAccess.remove_absolute(path)
-		if ext == "srt":
-			return _import_error(filename, "No timed subtitles found. Choose a UTF-8 SRT file.", automatic)
-		return _import_error(filename, "No readable text found. Choose a DRM-free EPUB with XHTML chapters.", automatic)
+		return _import_error(filename, error, automatic)
 	var signature := Library._content_signature(path, ext)
-	var duplicate := helpers.library._find_duplicate(id, ext, signature)
-	if not duplicate.is_empty():
-		DirAccess.remove_absolute(path)
-		if not automatic:
-			helpers.reader.open_book(duplicate)
+	if _drop_duplicate(path, id, ext, automatic):
 		return true
-	info.set_value("book", "title", book.title if ext == "epub" and book.title else filename.get_basename())
-	info.set_value("book", "signature", signature)
+	var meta := {"title": _import_title(book, ext, filename), "signature": signature}
 	if ext == "srt":
-		helpers.library.subtitle_sources[id] = source
-		info.set_value("book", "source", source)
-	if info.save("user://" + id + ".cfg") != OK:
-		DirAccess.remove_absolute(path)
+		meta.source = source
+	if not _save_details(id, path, meta):
 		return _import_error(filename, "Could not save book details.", automatic)
 	if not automatic:
 		helpers.library._library()
+	return true
+
+static func _import_title(book: Variant, ext: String, filename: String) -> String:
+	if ext == "epub" and book.title:
+		return book.title
+	return filename.get_basename()
+
+func _save_details(id: String, path: String, meta: Dictionary) -> bool:
+	var info := ConfigFile.new()
+	for key in meta:
+		info.set_value("book", key, meta[key])
+	if meta.get("source"):
+		helpers.library.subtitle_sources[id] = meta.source
+	if info.save("user://" + id + ".cfg") != OK:
+		DirAccess.remove_absolute(path)
+		return false
 	return true

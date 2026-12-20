@@ -27,6 +27,13 @@ func build(owner_settings: Settings, controller: Helpers, return_to: Callable) -
 	var stack := VBoxContainer.new()
 	stack.add_theme_constant_override("separation", 14)
 	add_child(stack)
+	_build_header(stack, return_to)
+	_build_tabs(stack)
+	resized.connect(_layout)
+	_layout()
+	_select(0)
+
+func _build_header(stack: VBoxContainer, return_to: Callable) -> void:
 	var header := Helpers._row(stack)
 	heading = Helpers._label(header, "Settings", 32)
 	var confirm := ConfirmationDialog.new()
@@ -35,7 +42,7 @@ func build(owner_settings: Settings, controller: Helpers, return_to: Callable) -
 	confirm.ok_button_text = "Restore"
 	add_child(confirm)
 	confirm.confirmed.connect(func():
-		options._restore_defaults(helpers)
+		options._restore_defaults()
 		_select(compact_menu.selected)
 	, CONNECT_DEFERRED)
 	reset = Helpers._button(header, "Restore defaults", confirm.popup_centered)
@@ -43,6 +50,7 @@ func build(owner_settings: Settings, controller: Helpers, return_to: Callable) -
 	var back := Helpers._button(header, "Return", return_to)
 	back.add_theme_font_size_override("font_size", 18)
 
+func _build_tabs(stack: VBoxContainer) -> void:
 	compact_menu = Helpers._picker(stack)
 	compact_menu.item_selected.connect(_select)
 	var body := Helpers._row(stack)
@@ -61,9 +69,6 @@ func build(owner_settings: Settings, controller: Helpers, return_to: Callable) -
 		tab.add_theme_font_size_override("font_size", 20)
 		tab.add_theme_stylebox_override("disabled", active)
 		tab.add_theme_color_override("font_disabled_color", INK)
-	resized.connect(_layout)
-	_layout()
-	_select(0)
 
 func _layout() -> void:
 	var small := size.x < 620 or size.y < 400
@@ -88,14 +93,14 @@ func _select(index: int) -> void:
 		"Reading":
 			Reading.build(options, list, helpers)
 		"Appearance":
-			Appearance.build(options, list, helpers)
+			Appearance.build(options, list)
 		"Display":
-			Media.build_display(options, list, helpers)
-			Reading.build_images(options, list, helpers)
+			Media.build_display(options, list)
+			Reading.build_images(options, list)
 		"Playback":
-			Reading.build_autoplay(options, list, helpers)
-			Media.build_audio(options, list, helpers)
+			Reading.build_autoplay(options, list)
+			Media.build_audio(options, list)
 		"Controls":
 			var controls := Controls.new()
 			list.add_child(controls)
-			controls.build(options, helpers)
+			controls.build(options)

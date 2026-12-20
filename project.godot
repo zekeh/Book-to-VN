@@ -29,6 +29,10 @@ window/size/viewport_width=1100
 window/size/viewport_height=700
 window/handheld/orientation=6
 
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/gdscript-linter/plugin.cfg")
+
 [gui]
 
 common/auto_focus_strategy=1

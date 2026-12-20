@@ -3,22 +3,36 @@ extends Node
 
 const INK := Constants.INK
 const CREAM := Constants.CREAM
+const MIN_Y_SIZE := 46
+const MIN_X_SIZE := 76
 
 var page: VBoxContainer
-var notice := AcceptDialog.new()
 var library: Library
 var reader: Reader
 
 func _init(container: VBoxContainer) -> void:
 	page = container
-	add_child(notice)
 	library = Library.new(self)
 	reader = Reader.new(self)
 	add_child(reader)
 
-func _message(text: String) -> void:
+static var _dialogs := 0
+
+static func _dialog_open() -> bool:
+	return _dialogs > 0
+
+static func _dialog_closed(notice: AcceptDialog) -> void:
+	_dialogs -= 1
+	notice.queue_free()
+
+static func _message(text: String) -> void:
+	var notice := AcceptDialog.new()
 	notice.dialog_text = text
-	notice.popup_centered()
+	(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(notice)
+	_dialogs += 1
+	notice.confirmed.connect(_dialog_closed.bind(notice))
+	notice.canceled.connect(_dialog_closed.bind(notice))
+	notice.popup_centered.call_deferred()
 
 func _clear() -> void:
 	reader.leave_page()
@@ -36,7 +50,7 @@ static func _check_row(parent: Control, text: String, pressed: bool, changed: Ca
 	var row := _row(parent)
 	_label(row, text)
 	var toggle := CheckButton.new()
-	toggle.custom_minimum_size.y = 46
+	toggle.custom_minimum_size.y = MIN_Y_SIZE
 	toggle.button_pressed = pressed
 	toggle.toggled.connect(changed)
 	row.add_child(toggle)
@@ -45,7 +59,7 @@ static func _check_row(parent: Control, text: String, pressed: bool, changed: Ca
 static func _picker(parent: Control, width := 0) -> OptionButton:
 	var picker := OptionButton.new()
 	picker.theme = settings.button_theme
-	picker.custom_minimum_size.y = 46
+	picker.custom_minimum_size.y = MIN_Y_SIZE
 	picker.fit_to_longest_item = false
 	picker.clip_text = true
 	if width:
@@ -56,7 +70,7 @@ static func _picker(parent: Control, width := 0) -> OptionButton:
 static func _button(parent: Control, text: String, action: Callable, accent := false) -> Button:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size.y = 46
+	button.custom_minimum_size.y = MIN_Y_SIZE
 	button.theme = settings.button_theme
 	if accent:
 		button.add_theme_stylebox_override("normal", _style(INK))

@@ -5,17 +5,21 @@ static func _read_directories(options: Settings, config: ConfigFile) -> void:
 		var value: Variant = config.get_value("directories", key, "")
 		if not value is String or value.strip_edges().is_empty():
 			continue
-		var path: String = value.strip_edges().replace("\\", "/")
-		if not path.is_absolute_path():
-			var base := "res://"
-			if OS.has_feature("pc"):
-				base = ProjectSettings.globalize_path("res://") if OS.has_feature("editor") \
-					else OS.get_executable_path().get_base_dir()
-			path = base.path_join(path)
+		var path := _dir_path(value.strip_edges())
 		if DirAccess.dir_exists_absolute(path):
 			options.directories[key] = path.simplify_path()
 		else:
 			push_warning("Missing %s directory: %s. Using %s." % [key, path, options.directories[key]])
+
+static func _dir_path(value: String) -> String:
+	var path: String = value.replace("\\", "/")
+	if path.is_absolute_path():
+		return path
+	var base := "res://"
+	if OS.has_feature("pc"):
+		base = ProjectSettings.globalize_path("res://") if OS.has_feature("editor") \
+			else OS.get_executable_path().get_base_dir()
+	return base.path_join(path)
 
 static func _assets(folder: String, extensions: Array) -> PackedStringArray:
 	var result := PackedStringArray()
@@ -78,9 +82,9 @@ static func _discover_assets(options: Settings) -> void:
 		if path not in options.fonts:
 			options.fonts.append(path)
 
-static func load_defaults(options: Settings, startup := false) -> void:
+static func _default_values() -> Dictionary:
 	# Built-in fallback values also define the expected types for both config files.
-	options.defaults = {
+	return {
 		"window_size": DEFAULT_WINDOW, "font": "",
 		"size": FONT_SIZE, "color": CREAM, "textbox_color": INK,
 		"auto_copy": false, "show_progress": true, "separate_images": false,
@@ -93,6 +97,9 @@ static func load_defaults(options: Settings, startup := false) -> void:
 		"tts_enabled": false, "tts_voice": "", "tts_furigana": false,
 		"show_furigana": true,
 	}
+
+static func load_defaults(options: Settings, startup := false) -> void:
+	options.defaults = _default_values()
 	var paths := ["res://defaults.ini"]
 	if OS.has_feature("pc") and not OS.has_feature("editor"):
 		paths.append(OS.get_executable_path().get_base_dir().path_join("defaults.ini"))
@@ -122,43 +129,50 @@ static func merge(options: Settings, values: Dictionary, config: ConfigFile) -> 
 			value = Color.from_string(value, values[key])
 		if typeof(value) != typeof(values[key]):
 			continue
-		match key:
-			"passage_spacing":
-				if value not in ["space", "newline"]:
-					continue
-			"characters_per_hour":
-				value = clampi(value, 1, MAX_READING_SPEED)
-			"background":
-				if value != "" and value not in options.backgrounds:
-					continue
-			"music_track":
-				if value != "" and value not in options.tracks:
-					continue
-			"music_volume", "voice_volume":
-				value = clampi(value, 0, 100)
-			"font":
-				if value == "":
-					values[key] = value
-					continue
-				if value not in options.fonts:
-					value = options.directories.fonts.path_join(value.get_file())
-				if value not in options.fonts:
-					# Also accept a system font by file or base name.
-					for candidate in options.fonts:
-						if candidate.get_file().get_basename().to_lower() == value.get_file().get_basename().to_lower():
-							value = candidate
-							break
-				if value not in options.fonts:
-					continue
-			"window_size":
-				if value not in WINDOW_SIZES:
-					continue
-			"nvl_step":
-				if value not in NVL_STEPS:
-					continue
-			"size":
-				value = clampi(value, MIN_SIZE, MAX_SIZE)
-		values[key] = value
+		value = _clean_value(options, key, value)
+		if value != null:
+			values[key] = value
+
+static func _clean_value(options: Settings, key: String, value: Variant) -> Variant:
+	match key:
+		"passage_spacing":
+			if value not in ["space", "newline"]:
+				return null
+		"characters_per_hour":
+			return clampi(value, 1, MAX_READING_SPEED)
+		"background":
+			if value != "" and value not in options.backgrounds:
+				return null
+		"music_track":
+			if value != "" and value not in options.tracks:
+				return null
+		"music_volume", "voice_volume":
+			return clampi(value, 0, 100)
+		"font":
+			return _clean_font(options, value)
+		"window_size":
+			if value not in WINDOW_SIZES:
+				return null
+		"nvl_step":
+			if value not in NVL_STEPS:
+				return null
+		"size":
+			return clampi(value, MIN_SIZE, MAX_SIZE)
+	return value
+
+static func _clean_font(options: Settings, value: Variant) -> Variant:
+	if value == "":
+		return value
+	if value not in options.fonts:
+		value = options.directories.fonts.path_join(value.get_file())
+	if value not in options.fonts:
+		# Also accept a system font by file or base name.
+		for candidate in options.fonts:
+			if candidate.get_file().get_basename().to_lower() == value.get_file().get_basename().to_lower():
+				return candidate
+	if value not in options.fonts:
+		return null
+	return value
 
 static func load_controls(options: Settings) -> void:
 	var mode: Variant = options.preferences.get_value("controls", "tap_mode", 0)
@@ -174,13 +188,19 @@ static func load_controls(options: Settings) -> void:
 		used[code] = true
 	options.shortcuts = keys
 
-static func save(options: Settings, helpers: Helpers) -> void:
+static func save(options: Settings) -> void:
 	options.preferences.set_value("controls", "tap_mode", options.tap_mode)
 	for action in options.shortcuts:
 		options.preferences.set_value("controls", action, options.shortcuts[action])
 	if options._can_resize_window():
 		options.preferences.set_value("display", "window_size", options.window_size)
-	var reader_values := {
+	for key in _reader_values(options):
+		options.preferences.set_value("reader", key, _reader_values(options)[key])
+	if options.preferences.save(CONFIG_PATH) != OK:
+		Helpers._message("Could not save reader settings.")
+
+static func _reader_values(options: Settings) -> Dictionary:
+	return {
 		"font": options.font_path,
 		"size": options.font_size,
 		"color": options.font_color,
@@ -207,7 +227,3 @@ static func save(options: Settings, helpers: Helpers) -> void:
 		"show_furigana": options.show_furigana,
 		"background": options.background,
 	}
-	for key in reader_values:
-		options.preferences.set_value("reader", key, reader_values[key])
-	if options.preferences.save(CONFIG_PATH) != OK:
-		helpers._message("Could not save reader settings.")

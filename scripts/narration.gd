@@ -4,6 +4,9 @@ signal decode_failed
 signal passage_finished
 
 const RATE := 24000
+const MSEC_PER_SEC := 1000
+const BYTES_PER_MS := RATE * 2 / MSEC_PER_SEC
+const SAMPLES_PER_MS := RATE / float(MSEC_PER_SEC)
 const WINDOW_MS := 600000
 const BUFFER_SECONDS := 0.4
 const PREFETCH_AHEAD_MS := 90000
@@ -162,7 +165,7 @@ func playback_ms() -> int:
 	if clip_mode or end == 0 or playback == null:
 		return -1
 	var queued := capacity - playback.get_frames_available()
-	return int(stream_pos - queued * 1000.0 / RATE)
+	return int(stream_pos - queued / SAMPLES_PER_MS)
 
 func _process(_delta: float) -> void:
 	_collect_decode()
@@ -220,36 +223,41 @@ func _collect_decode() -> void:
 	decoding = false
 	active_job = {}
 	var ok: bool = result is String and result != "" and FileAccess.file_exists(result)
-	if ok and job.get("source", "") == source:
-		var wanted: bool = job.get("needed", false) and want_active \
-			and job.file == _pcm_file(_window_start(want_start))
-		var next_file := _pcm_file(_window_start(pcm_file_end))
-		var continuation: bool = continuing and job.file == next_file
-		if continuation and playback == null:
-			continuing = false
-			_seek_to(want_start)
-		elif (wanted or continuation) and _load_pcm(result, int(job.start)):
-			continuing = false
-			if wanted:
-				_seek_to(want_start)
-			else:
-				pcm_pos = int((stream_pos - pcm_file_start) * RATE * 2 / 1000)
-				armed = true
-	elif not ok and job.get("needed", false) and job.get("source", "") == source and want_active:
+	if job.get("source", "") != source:
+		pass
+	elif ok:
+		_apply_decode(job, result)
+	elif job.get("needed", false) and want_active:
 		decode_failed.emit()
 	_pump_decode()
+
+func _apply_decode(job: Dictionary, result: String) -> void:
+	var wanted: bool = job.get("needed", false) and want_active \
+		and job.file == _pcm_file(_window_start(want_start))
+	var next_file := _pcm_file(_window_start(pcm_file_end))
+	var continuation: bool = continuing and job.file == next_file
+	if continuation and playback == null:
+		continuing = false
+		_seek_to(want_start)
+	elif (wanted or continuation) and _load_pcm(result, int(job.start)):
+		continuing = false
+		if wanted:
+			_seek_to(want_start)
+		else:
+			pcm_pos = int((stream_pos - pcm_file_start) * BYTES_PER_MS)
+			armed = true
 
 func _load_pcm(file: String, ws: int) -> bool:
 	var data := FileAccess.get_file_as_bytes(file)
 	if data.is_empty():
 		return false
 	# Older ffmpeg windows can contain a partial AAC packet past the cut.
-	if data.size() > WINDOW_MS * RATE * 2 / 1000:
-		data.resize(WINDOW_MS * RATE * 2 / 1000)
+	if data.size() > WINDOW_MS * BYTES_PER_MS:
+		data.resize(WINDOW_MS * BYTES_PER_MS)
 	pcm_data = data
 	pcm_path = file
 	pcm_file_start = ws
-	pcm_file_end = ws + int(data.size() * 1000 / (RATE * 2))
+	pcm_file_end = ws + int(data.size() / BYTES_PER_MS)
 	prefetch_requested = false
 	return true
 
@@ -266,7 +274,7 @@ func _seek_to(start_ms: int) -> void:
 			armed = false
 			_request_decode(pcm_file_end, next, true)
 			return
-	pcm_pos = clampi(int((start_ms - pcm_file_start) * RATE * 2 / 1000), 0, pcm_data.size())
+	pcm_pos = clampi(int((start_ms - pcm_file_start) * BYTES_PER_MS), 0, pcm_data.size())
 	stream_pos = start_ms
 	var gen := AudioStreamGenerator.new()
 	gen.mix_rate = RATE
@@ -280,22 +288,28 @@ func _seek_to(start_ms: int) -> void:
 	_feed()
 
 func _feed() -> void:
-	if not armed or playback == null or clip_mode or pcm_data.is_empty():
+	if not _can_feed():
 		return
 	if stream_pos >= end:
 		armed = false
 		return
 	# Wait for the decode covering stream_pos; never push a stale window.
-	if stream_pos < pcm_file_start or stream_pos >= pcm_file_end or pcm_pos >= pcm_data.size():
+	if _window_stale():
 		if stream_pos >= pcm_file_start and pcm_file_end > pcm_file_start:
 			_continue_window()
-		if stream_pos < pcm_file_start or stream_pos >= pcm_file_end or pcm_pos >= pcm_data.size():
+		if _window_stale():
 			return
 	var space := playback.get_frames_available()
 	if space <= 0:
 		return
+	_push_frames(space)
+
+func _window_stale() -> bool:
+	return stream_pos < pcm_file_start or stream_pos >= pcm_file_end or pcm_pos >= pcm_data.size()
+
+func _push_frames(space: int) -> void:
 	var frames := mini(space, mini(4096, (pcm_data.size() - pcm_pos) / 2))
-	var left := int(ceil((end - stream_pos) * RATE / 1000.0))
+	var left := int(ceil((end - stream_pos) * SAMPLES_PER_MS))
 	frames = mini(frames, maxi(left, 1))
 	var samples := PackedVector2Array()
 	samples.resize(frames)
@@ -304,7 +318,10 @@ func _feed() -> void:
 		samples[i] = Vector2(sample, sample)
 	playback.push_buffer(samples)
 	pcm_pos += frames * 2
-	stream_pos = pcm_file_start + pcm_pos * 1000.0 / (2 * RATE)
+	stream_pos = pcm_file_start + pcm_pos / float(BYTES_PER_MS)
+
+func _can_feed() -> bool:
+	return armed and playback != null and not clip_mode and not pcm_data.is_empty()
 
 func _continue_window() -> void:
 	var nws := _window_start(pcm_file_end)
@@ -317,7 +334,7 @@ func _continue_window() -> void:
 		if pcm_path != file:
 			armed = false
 			return
-		pcm_pos = int((stream_pos - nws) * RATE * 2 / 1000)
+		pcm_pos = int((stream_pos - nws) * BYTES_PER_MS)
 		if pcm_pos >= pcm_data.size():
 			armed = false
 		return
@@ -354,9 +371,9 @@ static func _decode_window(path: String, start_ms: int, end_ms: int, out_path: S
 	# A rapid page turn must never load a partially decoded window.
 	var target := ProjectSettings.globalize_path(out_path)
 	var temp := target + ".part"
-	var args := PackedStringArray(["-y", "-nostdin", "-v", "error", "-ss", "%.3f" % (start_ms / 1000.0),
+	var args := PackedStringArray(["-y", "-nostdin", "-v", "error", "-ss", "%.3f" % (start_ms / float(MSEC_PER_SEC)),
 		"-protocol_whitelist", "file", "-f", "mov", "-i", path,
-		"-t", "%.3f" % ((end_ms - start_ms) / 1000.0),
+		"-t", "%.3f" % ((end_ms - start_ms) / float(MSEC_PER_SEC)),
 		"-map", "0:a:0", "-ac", "1", "-ar", str(RATE), "-f", "s16le", temp])
 	if OS.execute("ffmpeg", args, [], true) != 0 or DirAccess.rename_absolute(temp, target) != OK:
 		return ""
@@ -364,7 +381,7 @@ static func _decode_window(path: String, start_ms: int, end_ms: int, out_path: S
 
 func _exit_tree() -> void:
 	cancel()
-	var deadline := Time.get_ticks_msec() + 1000
+	var deadline := Time.get_ticks_msec() + MSEC_PER_SEC
 	while worker.is_alive() and Time.get_ticks_msec() < deadline:
 		OS.delay_msec(20)
 	if worker.is_started() and not worker.is_alive():

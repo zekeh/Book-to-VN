@@ -8,7 +8,6 @@ const NAMES := {
 }
 
 var options: Settings
-var helpers: Helpers
 var buttons: Dictionary[String, Button] = {}
 var waiting := ""
 var taps: OptionButton
@@ -16,11 +15,15 @@ var swap := ConfirmationDialog.new()
 var conflict := ""
 var tap_hint: Label
 
-func build(owner_settings: Settings, controller: Helpers) -> void:
+func build(owner_settings: Settings) -> void:
 	options = owner_settings
-	helpers = controller
 	add_theme_constant_override("separation", 8)
 	set_process_input(false)
+	_tap_controls()
+	_key_rows()
+	_stop()
+
+func _tap_controls() -> void:
 	var header := Helpers._row(self)
 	Helpers._label(header, "Click or tap")
 	var reset := Helpers._button(header, "Reset controls", _reset)
@@ -32,10 +35,12 @@ func build(owner_settings: Settings, controller: Helpers) -> void:
 	taps.item_selected.connect(func(index: int):
 		options.tap_mode = index
 		_update_hint()
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
 	tap_hint = Helpers._label(self, "", 16)
 	_update_hint()
+
+func _key_rows() -> void:
 	add_child(HSeparator.new())
 	Helpers._label(self, "Keyboard", 22)
 	Helpers._label(self, "Select a key, then press its replacement. Left and right reverse in vertical NVL.", 16)
@@ -52,7 +57,6 @@ func build(owner_settings: Settings, controller: Helpers) -> void:
 	swap.confirmed.connect(_swap_keys)
 	swap.canceled.connect(_stop)
 	add_child(swap)
-	_stop()
 
 func _update_hint() -> void:
 	if options.tap_mode == Settings.TapMode.ADVANCE:
@@ -88,13 +92,9 @@ func _input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
 	get_viewport().set_input_as_handled()
-	if not event.pressed or event.echo or event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
+	var code := _key_code(event)
+	if code == KEY_NONE:
 		return
-	var code: Key = event.keycode
-	if code in [KEY_NONE, KEY_UNKNOWN, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
-		return
-	if code == KEY_KP_ENTER:
-		code = KEY_ENTER
 	var other: Variant = options.shortcuts.find_key(code)
 	if other != null and other != waiting:
 		set_process_input(false)
@@ -103,19 +103,28 @@ func _input(event: InputEvent) -> void:
 		swap.popup_centered()
 		return
 	options.shortcuts[waiting] = code
-	options._save_preferences(helpers)
+	options._save_preferences()
 	_stop()
+
+static func _key_code(event: InputEventKey) -> Key:
+	if not event.pressed or event.echo or event.is_command_or_control_pressed() \
+	 	or event.alt_pressed or event.meta_pressed:
+		return KEY_NONE
+	var code: Key = event.keycode
+	if code in [KEY_NONE, KEY_UNKNOWN, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
+		return KEY_NONE
+	return KEY_ENTER if code == KEY_KP_ENTER else code
 
 func _swap_keys() -> void:
 	var previous: int = options.shortcuts[waiting]
 	options.shortcuts[waiting] = options.shortcuts[conflict]
 	options.shortcuts[conflict] = previous
-	options._save_preferences(helpers)
+	options._save_preferences()
 	_stop()
 
 func _reset() -> void:
 	options.reset_controls()
 	taps.select(options.tap_mode)
 	_update_hint()
-	options._save_preferences(helpers)
+	options._save_preferences()
 	_stop()

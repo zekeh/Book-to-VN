@@ -161,16 +161,7 @@ func _process(_delta: float) -> void:
 
 func _handle_line(line: String) -> void:
 	if not _ready_for_speech:
-		var result: Variant = JSON.parse_string(line)
-		if result is Array:
-			voices = result
-			_ready_for_speech = true
-			voices_ready.emit()
-			if not _pending.is_empty():
-				_send(_pending)
-				_pending = {}
-				if _paused:
-					pause_voice(true)
+		_read_voices(line)
 	elif line.begins_with("{"):
 		var reply: Dictionary = JSON.parse_string(line)
 		if _active and reply.id == _active:
@@ -181,6 +172,20 @@ func _handle_line(line: String) -> void:
 		finished.emit(line.to_int())
 	elif _active and line.to_int() == -_active:
 		_failed()
+
+func _read_voices(line: String) -> void:
+	var result: Variant = JSON.parse_string(line)
+	if not result is Array:
+		return
+	voices = result
+	_ready_for_speech = true
+	voices_ready.emit()
+	if _pending.is_empty():
+		return
+	_send(_pending)
+	_pending = {}
+	if _paused:
+		pause_voice(true)
 
 func _exit_tree() -> void:
 	# Kill the bridge outright so a long SAPI utterance cannot linger.

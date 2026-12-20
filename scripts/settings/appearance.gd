@@ -16,10 +16,25 @@ static func _font_name(path: String) -> String:
 	_font_names[path] = label
 	return label
 
-static func build(options: Settings, list: VBoxContainer, helpers: Helpers) -> void:
+static func build(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Reader font")
 	var picker := Helpers._picker(list)
-	picker.add_item("%s (engine default)" % ThemeDB.fallback_font.get_font_name())
+	var paths := _font_paths(options)
+	_fill_fonts(picker, paths)
+	picker.select(paths.find(options.font_path) + 1)
+
+	var row := Helpers._row(list)
+	var size_label := Helpers._label(row, "Font size: %d px" % options.font_size)
+
+	var colors := Helpers._row(list)
+	Helpers._label(colors, "Font color")
+	var swatch := _swatch(colors, options.font_color)
+
+	_textbox_row(options, list)
+	var preview := _preview(options, list)
+	_wire_font(options, picker, paths, row, size_label, swatch, colors, preview)
+
+static func _font_paths(options: Settings) -> Array:
 	var paths := Array(options.fonts)
 	var folder := String(options.directories.fonts).trim_suffix("/")
 	paths.sort_custom(func(a: String, b: String) -> bool:
@@ -29,66 +44,72 @@ static func build(options: Settings, list: VBoxContainer, helpers: Helpers) -> v
 			return local
 		return _font_name(a).naturalnocasecmp_to(_font_name(b)) < 0
 	)
+	return paths
+
+static func _fill_fonts(picker: OptionButton, paths: Array) -> void:
+	picker.add_item("%s (engine default)" % ThemeDB.fallback_font.get_font_name())
 	for path in paths:
 		picker.add_item(_font_name(path))
 		picker.get_popup().set_item_tooltip(picker.item_count - 1, path.get_file())
-	picker.select(paths.find(options.font_path) + 1)
 
-	var row := Helpers._row(list)
-	var size_label := Helpers._label(row, "Font size: %d px" % options.font_size)
-
-	var colors := Helpers._row(list)
-	Helpers._label(colors, "Font color")
+static func _swatch(parent: Control, color: Color) -> ColorPickerButton:
 	var swatch := ColorPickerButton.new()
 	swatch.edit_alpha = false
-	swatch.color = options.font_color
-	swatch.custom_minimum_size = Vector2(76, 46)
-	colors.add_child(swatch)
+	swatch.color = color
+	swatch.custom_minimum_size = Vector2(Helpers.MIN_X_SIZE, Helpers.MIN_Y_SIZE)
+	parent.add_child(swatch)
+	return swatch
 
+static func _textbox_row(options: Settings, list: VBoxContainer) -> void:
 	var textbox_row := Helpers._row(list)
 	Helpers._label(textbox_row, "Textbox color")
 	var textbox_picker := ColorPickerButton.new()
 	textbox_picker.edit_alpha = true
 	textbox_picker.color = options.textbox_style.bg_color
-	textbox_picker.custom_minimum_size = Vector2(76, 46)
+	textbox_picker.custom_minimum_size = Vector2(Helpers.MIN_X_SIZE, Helpers.MIN_Y_SIZE)
 	textbox_picker.color_changed.connect(options._set_textbox_color)
-	textbox_picker.popup_closed.connect(options._save_preferences.bind(helpers))
+	textbox_picker.popup_closed.connect(options._save_preferences)
 	textbox_row.add_child(textbox_picker)
 	Helpers._button(textbox_row, "Reset", func():
 		textbox_picker.color = options.defaults.textbox_color
 		options._set_textbox_color(options.defaults.textbox_color)
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
 
+static func _preview(options: Settings, list: VBoxContainer) -> Label:
 	Helpers._label(list, "Preview")
 	var panel := PanelContainer.new()
 	panel.add_theme_stylebox_override("panel", options.textbox_style)
 	list.add_child(panel)
 	var preview := Helpers._label(panel, FONT_PREVIEW)
 	options.apply_font(preview)
+	return preview
 
+static func _wire_font(options: Settings, picker: OptionButton,
+		paths: Array, row: HBoxContainer, size_label: Label, swatch: ColorPickerButton,
+		colors: HBoxContainer, preview: Label) -> void:
 	picker.item_selected.connect(func(index: int):
 		options._select_font("" if index == 0 else paths[index - 1])
 		picker.select(paths.find(options.font_path) + 1)
 		options.apply_font(preview)
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)
 	for delta in [-2, 2]:
 		var button := Helpers._button(row, "A-" if delta < 0 else "A+", func():
 			options.font_size = clampi(options.font_size + delta, MIN_SIZE, MAX_SIZE)
 			size_label.text = "Font size: %d px" % options.font_size
 			options.apply_font(preview)
-			options._save_preferences(helpers)
+			options._save_preferences()
 		)
 		button.custom_minimum_size.x = 52
 	swatch.color_changed.connect(func(color: Color):
 		options._set_font_color(color)
 		options.apply_font(preview)
 	)
-	swatch.popup_closed.connect(options._save_preferences.bind(helpers))
+	swatch.popup_closed.connect(options._save_preferences)
 	Helpers._button(colors, "Reset", func():
 		options._set_font_color(options.defaults.color)
 		swatch.color = options.font_color
 		options.apply_font(preview)
-		options._save_preferences(helpers)
+		options._save_preferences()
 	)

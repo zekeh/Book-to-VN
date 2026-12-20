@@ -97,6 +97,12 @@ func _ready() -> void:
 		_apply_window_size()
 
 func _apply_preferences(values: Dictionary) -> void:
+	_apply_display(values)
+	_apply_reading(values)
+	_set_music_volume(values.music_volume)
+	_play_music(values.music_track)
+
+func _apply_display(values: Dictionary) -> void:
 	background = values.background
 	window_size = values.window_size
 	default_font = load_font_file(defaults.font)
@@ -105,6 +111,10 @@ func _apply_preferences(values: Dictionary) -> void:
 		defaults.font = ""
 	_select_font(values.font)
 	font_size = values.size
+	_set_font_color(values.color)
+	_set_textbox_color(values.textbox_color)
+
+func _apply_reading(values: Dictionary) -> void:
 	auto_copy = values.auto_copy
 	autoplay = values.autoplay
 	characters_per_hour = values.characters_per_hour
@@ -118,15 +128,11 @@ func _apply_preferences(values: Dictionary) -> void:
 	nvl_step = values.nvl_step
 	vertical_text = values.vertical_text
 	force_vertical = values.force_vertical
-	_set_font_color(values.color)
-	_set_textbox_color(values.textbox_color)
-	_set_music_volume(values.music_volume)
 	voice_volume = values.voice_volume
 	tts_enabled = values.tts_enabled
 	tts_voice = values.tts_voice
 	tts_furigana = values.tts_furigana
 	show_furigana = values.show_furigana
-	_play_music(values.music_track)
 
 func _set_music_volume(percent: int) -> void:
 	music_volume = percent
@@ -145,12 +151,12 @@ func _play_music(track: String) -> void:
 		music_track = track
 		music.play()
 
-func _restore_defaults(helpers: Helpers) -> void:
+func _restore_defaults() -> void:
 	reset_controls()
 	Preferences.load_defaults(self)
 	_apply_preferences(defaults)
 	_apply_window_size()
-	_save_preferences(helpers)
+	_save_preferences()
 
 func reset_controls() -> void:
 	shortcuts = DEFAULT_KEYS.duplicate()
@@ -182,7 +188,8 @@ func _set_textbox_color(color: Color) -> void:
 func _set_font_color(color: Color) -> void:
 	font_color = color
 	for type in ["Button", "OptionButton"]:
-		for state in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
+		for state in ["font_color", "font_hover_color", "font_pressed_color", 
+			"font_hover_pressed_color", "font_focus_color"]:
 			button_theme.set_color(state, type, font_color)
 		button_theme.set_color("font_disabled_color", type, Color(font_color, 0.55))
 
@@ -221,6 +228,15 @@ func speech_voices() -> Array:
 		return []
 	return DisplayServer.tts_get_voices()
 
+static func _detect_language(sample: String) -> String:
+	if RegEx.create_from_string("[\\x{3040}-\\x{30FF}]").search(sample):
+		return "ja"
+	if RegEx.create_from_string("[\\x{AC00}-\\x{D7AF}]").search(sample):
+		return "ko"
+	if RegEx.create_from_string("[\\x{4E00}-\\x{9FFF}]").search(sample):
+		return "zh"
+	return "en"
+
 func speech_voice(passages: PackedStringArray) -> String:
 	if not tts_enabled:
 		return ""
@@ -232,14 +248,7 @@ func speech_voice(passages: PackedStringArray) -> String:
 	for voice in voices:
 		if voice.id == tts_voice:
 			return voice.id
-	var sample := "\n".join(passages.slice(0, 50))
-	var language := "en"
-	if RegEx.create_from_string("[\\x{3040}-\\x{30FF}]").search(sample):
-		language = "ja"
-	elif RegEx.create_from_string("[\\x{AC00}-\\x{D7AF}]").search(sample):
-		language = "ko"
-	elif RegEx.create_from_string("[\\x{4E00}-\\x{9FFF}]").search(sample):
-		language = "zh"
+	var language := _detect_language("\n".join(passages.slice(0, 50)))
 	for voice in voices:
 		if voice.language.begins_with(language):
 			return voice.id
@@ -253,8 +262,8 @@ func apply_font(label: Label) -> void:
 	label.add_theme_color_override("font_color", font_color)
 	label.add_theme_font_override("font", reader_font)
 
-func _save_preferences(helpers: Helpers) -> void:
-	Preferences.save(self, helpers)
+func _save_preferences() -> void:
+	Preferences.save(self)
 
 func _settings(helpers: Helpers, return_to: Callable) -> void:
 	helpers._clear()

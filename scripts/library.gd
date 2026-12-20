@@ -47,7 +47,14 @@ func _library() -> void:
 	Helpers._button(header, "Settings", settings._settings.bind(helpers, _library))
 	Helpers._button(helpers.page, "+ Import EPUB / SRT", _pick, true)
 	var list := Helpers._list(helpers.page)
-	var books := {}
+	var books := _book_entries()
+	for key in books.order:
+		_add_book_row(list, books.entries[key])
+	if not list.get_child_count():
+		Helpers._label(list, "Import an EPUB or SRT to begin reading.")
+
+func _book_entries() -> Dictionary:
+	var entries := {}
 	var order := PackedStringArray()
 	for file in DirAccess.get_files_at("user://"):
 		var ext := file.get_extension()
@@ -59,17 +66,13 @@ func _library() -> void:
 			continue
 		var signature := _entry_signature(id, ext, info)
 		var key := ext + ":" + signature
-		var entry := {"id": id, "ext": ext, "info": info}
-		if books.has(key):
-			books[key] = _preferred_book(books[key], entry)
+		var entry := {"id": id, "ext": ext, "info": info, "signature": signature}
+		if entries.has(key):
+			entries[key] = _preferred_book(entries[key], entry)
 		else:
-			books[key] = entry
+			entries[key] = entry
 			order.append(key)
-	for key in order:
-		var entry: Dictionary = books[key]
-		_add_book_row(list, entry.id, entry.ext, entry.info, key.get_slice(":", 1))
-	if not list.get_child_count():
-		Helpers._label(list, "Import an EPUB or SRT to begin reading.")
+	return {"order": order, "entries": entries}
 
 func _entry_signature(id: String, ext: String, info: ConfigFile) -> String:
 	var signature: String = info.get_value("book", "signature", "")
@@ -127,7 +130,10 @@ func _preferred_book(current: Dictionary, candidate: Dictionary) -> Dictionary:
 		return candidate if candidate_time < current_time else current
 	return candidate if candidate.id < current.id else current
 
-func _add_book_row(list: VBoxContainer, id: String, ext: String, info: ConfigFile, signature: String) -> void:
+func _add_book_row(list: VBoxContainer, entry: Dictionary) -> void:
+	var id: String = entry.id
+	var ext: String = entry.ext
+	var info: ConfigFile = entry.info
 	var row := Helpers._row(list)
 	var title: String = info.get_value("book", "title", id)
 	if ext == "srt":
@@ -146,7 +152,7 @@ func _add_book_row(list: VBoxContainer, id: String, ext: String, info: ConfigFil
 		toggle.button_pressed = info.get_value("book", "config_enabled", true)
 		toggle.toggled.connect(_toggle_config.bind(id, toggle))
 		row.add_child(toggle)
-	Helpers._button(row, "Delete", _ask_delete.bind(id, title, ext, signature))
+	Helpers._button(row, "Delete", _ask_delete.bind(id, title, ext, entry.signature))
 
 func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> void:
 	var path := "user://" + id + ".cfg"
@@ -156,7 +162,7 @@ func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> void:
 		if info.save(path) == OK:
 			return
 	toggle.set_pressed_no_signal(not enabled)
-	helpers._message("Could not save the custom config preference.")
+	Helpers._message("Could not save the custom config preference.")
 
 func _config_menu(id: String, attached: bool) -> void:
 	config_target = id
@@ -171,23 +177,24 @@ func _config_menu(id: String, attached: bool) -> void:
 	dialog.add_button("Remove", true, "remove")
 	dialog.add_button("Merge", false, "merge")
 	dialog.confirmed.connect(_pick_config)
-	dialog.custom_action.connect(func(action: StringName):
-		dialog.hide()
-		if action == "merge":
-			merge_config = true
-			_pick_config()
-		elif action == "remove":
-			if DirAccess.remove_absolute(BookConfig.storage_path(config_target)) != OK:
-				helpers._message("Could not remove book config.")
-				return
-			_library()
-	)
+	dialog.custom_action.connect(_config_action.bind(dialog))
 	dialog.visibility_changed.connect(func():
 		if not dialog.visible:
 			dialog.queue_free()
 	)
 	helpers.add_child(dialog)
 	dialog.popup_centered()
+
+func _config_action(action: StringName, dialog: ConfirmationDialog) -> void:
+	dialog.hide()
+	if action == "merge":
+		merge_config = true
+		_pick_config()
+	elif action == "remove":
+		if DirAccess.remove_absolute(BookConfig.storage_path(config_target)) != OK:
+			Helpers._message("Could not remove book config.")
+			return
+		_library()
 
 func _pick_config() -> void:
 	if not OS.has_feature("web"):
@@ -201,13 +208,13 @@ func _pick_config() -> void:
 	window.bookConfigSelected = web_config_callback
 	JavaScriptBridge.eval("""
 		(() => {
-			const picker = document.createElement('input');
-			picker.type = 'file';
-			picker.accept = '.json';
-			picker.onchange = async () => {
-				if (picker.files.length) window.bookConfigSelected(await picker.files[0].text());
+			const PICKER = document.createElement('input');
+			PICKER.type = 'file';
+			PICKER.accept = '.json';
+			PICKER.onchange = async () => {
+				if (PICKER.files.length) window.bookConfigSelected(await PICKER.files[0].text());
 			};
-			picker.click();
+			PICKER.click();
 		})();
 	""")
 
@@ -220,14 +227,14 @@ func _config_selected(path: String) -> void:
 func _attach_config(text: String, folder: String) -> void:
 	var path := "user://" + config_target
 	var srt := FileAccess.file_exists(path + ".srt")
-	var book = SRT.new() if srt else EPUB.new()
+	var book: Variant = SRT.new() if srt else EPUB.new()
 	if not book.read_book(path + (".srt" if srt else ".epub")):
-		helpers._message("Could not read this book.")
+		Helpers._message("Could not read this book.")
 		return
 	var storage := BookConfig.storage_path(config_target)
 	var info := ConfigFile.new()
 	if merge_config and info.load(storage) != OK:
-		helpers._message("Could not load the existing book config.")
+		Helpers._message("Could not load the existing book config.")
 		return
 	var section := "line_config_%d" % info.get_sections().size()
 	info.set_value(section, "json", text)
@@ -235,17 +242,21 @@ func _attach_config(text: String, folder: String) -> void:
 	var checker := BookConfig.new()
 	var error := checker.parse_layers(info, book.passages.size())
 	if not error.is_empty():
-		helpers._message(error)
+		Helpers._message(error)
 		return
 	if info.save(storage) != OK:
-		helpers._message("Could not save book config.")
+		Helpers._message("Could not save book config.")
 		return
-	if not checker.problems.is_empty():
-		for p in checker.problems:
-			push_warning("Book config: " + p)
-		helpers._message("Config saved; skipped %d invalid item%s." % [
-			checker.problems.size(), "" if checker.problems.size() == 1 else "s"])
+	_report_problems(checker)
 	_library()
+
+func _report_problems(checker: BookConfig) -> void:
+	if checker.problems.is_empty():
+		return
+	for p in checker.problems:
+		push_warning("Book config: " + p)
+	Helpers._message("Config saved; skipped %d invalid item%s." % [
+		checker.problems.size(), "" if checker.problems.size() == 1 else "s"])
 
 func _pick() -> void:
 	if not OS.has_feature("web"):
@@ -254,17 +265,17 @@ func _pick() -> void:
 	var window := JavaScriptBridge.get_interface("window")
 	window.bookSelected = web_callback
 	JavaScriptBridge.eval("""
-		const input = document.createElement('input');
-		input.type = 'file';
-		input.accept = '.epub,.srt,application/epub+zip,application/x-subrip';
-		input.onchange = async () => {
-			const file = input.files[0];
-			if (!file) return;
-			if (file.size > 33554432) return window.bookSelected(file.name, null);
-			try { window.bookSelected(file.name, await file.arrayBuffer()); }
-			catch { window.bookSelected(file.name, null); }
+		const INPUT = document.createElement('input');
+		INPUT.type = 'file';
+		INPUT.accept = '.epub,.srt,application/epub+zip,application/x-subrip';
+		INPUT.onchange = async () => {
+			const FILE = INPUT.files[0];
+			if (!FILE) return;
+			if (FILE.size > 33554432) return window.bookSelected(FILE.name, null);
+			try { window.bookSelected(FILE.name, await FILE.arrayBuffer()); }
+			catch { window.bookSelected(FILE.name, null); }
 		};
-		input.click();
+		INPUT.click();
 	""")
 
 func audio_for(id: String, info: ConfigFile) -> String:
@@ -275,20 +286,23 @@ func _find_duplicate(id: String, ext: String, signature: String) -> String:
 		return ""
 	var best := {}
 	for file in DirAccess.get_files_at("user://"):
-		if file.get_extension() != ext:
-			continue
-		var other := file.get_basename()
-		if other == id:
-			continue
-		var info := ConfigFile.new()
-		if info.load("user://" + other + ".cfg") != OK:
-			continue
-		if _entry_signature(other, ext, info) != signature:
-			continue
-		var entry := {"id": other, "ext": ext, "info": info}
-		if best.is_empty() or _preferred_book(best, entry) == entry:
+		var entry := _matching_entry(file, id, ext, signature)
+		if not entry.is_empty() and (best.is_empty() or _preferred_book(best, entry) == entry):
 			best = entry
 	return best.id if not best.is_empty() else ""
+
+func _matching_entry(file: String, id: String, ext: String, signature: String) -> Dictionary:
+	if file.get_extension() != ext:
+		return {}
+	var other := file.get_basename()
+	if other == id:
+		return {}
+	var info := ConfigFile.new()
+	if info.load("user://" + other + ".cfg") != OK:
+		return {}
+	if _entry_signature(other, ext, info) != signature:
+		return {}
+	return {"id": other, "ext": ext, "info": info}
 
 func _ask_delete(id: String, title: String, ext: String, signature: String) -> void:
 	delete_target = id
@@ -308,11 +322,14 @@ func _remove_book() -> void:
 			continue
 		if id != delete_target and _entry_signature(id, delete_ext, info) != delete_signature:
 			continue
-		var path := "user://" + id
-		if DirAccess.remove_absolute(path + "." + delete_ext) != OK:
-			helpers._message("Could not delete the book.")
-		else:
-			for metadata in [path + ".cfg", BookConfig.storage_path(id)]:
-				if FileAccess.file_exists(metadata) and DirAccess.remove_absolute(metadata) != OK:
-					helpers._message("Book removed, but could not delete " + metadata.get_file())
+		_remove_files(id)
 	_library()
+
+func _remove_files(id: String) -> void:
+	var path := "user://" + id
+	if DirAccess.remove_absolute(path + "." + delete_ext) != OK:
+		Helpers._message("Could not delete the book.")
+		return
+	for metadata in [path + ".cfg", BookConfig.storage_path(id)]:
+		if FileAccess.file_exists(metadata) and DirAccess.remove_absolute(metadata) != OK:
+			Helpers._message("Book removed, but could not delete " + metadata.get_file())
