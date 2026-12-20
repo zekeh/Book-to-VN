@@ -193,6 +193,8 @@ func _clear() -> void:
 		child.queue_free()
 
 func leave_page() -> void:
+	if is_instance_valid(view.illustration):
+		view.illustration.close_image()
 	if background_only:
 		toggle_background()
 	_remove_intro()

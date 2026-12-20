@@ -52,7 +52,7 @@ func _schedule_autoplay() -> void:
 	auto_timer.start(maxi(1, characters) * float(Constants.SECONDS_PER_HOUR) / settings.characters_per_hour)
 
 func _auto_advance() -> void:
-	if not globals.reading or reader.background_only or not settings.autoplay:
+	if not globals.reading or auto_timer.paused or not settings.autoplay:
 		return
 	if not reader._at_end() and not Helpers._dialog_open():
 		reader._turn(1, true)

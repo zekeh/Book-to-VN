@@ -30,8 +30,10 @@ The Godot Output panel logs the selected path (filename on Web) and passage coun
   Choose a fixed 1-6 passages per click instead under Settings.
 - Passage spacing joins passages with a space or a single line break in
   horizontal NVL and ADV's Add to fit mode.
+- Click or tap an illustration to fit it to the window. Click again or press
+  Escape to return. Autoplay and narration pause while the image is enlarged.
 - Turn on Show images on separate pages to view embedded PNG, JPEG and GIF
-  illustrations individually. Tap or press Next to continue. Back and saves
+  illustrations individually. Press Next to continue. Back and saves
   work on image pages, and auto-copy leaves the clipboard alone on those pages.
 - Enable Blur images until clicked to hide spoilers. Tap an illustration to
   reveal it without advancing, or use Next to skip it without revealing it.

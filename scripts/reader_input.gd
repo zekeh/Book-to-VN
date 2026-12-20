@@ -16,13 +16,28 @@ func _turn_from_side(right: bool) -> void:
 func handle(event: InputEvent) -> void:
 	if not globals.reading or Helpers._dialog_open():
 		return
-	if reader.background_only and event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
-		reader.get_viewport().set_input_as_handled()
-		if not event.pressed and not event.canceled:
-			reader.toggle_background()
-		return
-	if event is InputEventKey and event.pressed:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_preview_click(event)
+	elif event is InputEventKey and reader.view.illustration.overlay:
+		_preview_key(event)
+	elif event is InputEventKey and event.pressed:
 		_key_input(event)
+
+func _preview_key(event: InputEventKey) -> void:
+	reader.get_viewport().set_input_as_handled()
+	if event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		reader.view.illustration.close_image()
+
+func _preview_click(event: InputEventMouseButton) -> void:
+	if not reader.background_only and not reader.view.illustration.overlay:
+		return
+	reader.get_viewport().set_input_as_handled()
+	if event.pressed or event.canceled:
+		return
+	if reader.background_only:
+		reader.toggle_background()
+	else:
+		reader.view.illustration.close_image()
 
 func _key_input(event: InputEventKey) -> void:
 	if event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
