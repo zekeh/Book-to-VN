@@ -26,6 +26,31 @@ def find_engine(explicit: str | None) -> str:
     raise SystemExit("Godot was not found. Use --godot PATH or set the GODOT environment variable.")
 
 
+def prepare_project(engine: str, project: Path, env: dict[str, str]) -> int:
+    cache = project / ".godot" / "global_script_class_cache.cfg"
+    if cache.exists():
+        return 0
+    print("Preparing Godot project cache...")
+    command = [engine, "--headless", "--path", str(project), "--import"]
+    try:
+        result = subprocess.run(command, cwd=project, env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.STDOUT, text=True, timeout=150)
+    except subprocess.TimeoutExpired as error:
+        if error.output:
+            print(error.output)
+        print("Godot project import timed out.")
+        return 1
+    if result.returncode != 0:
+        print(result.stdout)
+        print("Godot project import failed.")
+        return result.returncode
+    if not cache.exists():
+        print(result.stdout)
+        print("Godot project import did not create the script class cache.")
+        return 1
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--godot", help="Path to the Godot 4.8 executable")
@@ -48,12 +73,17 @@ def main() -> int:
         )
         if os.name != "nt":
             env["HOME"] = str(root / "home")
+        prepared = prepare_project(engine, project, env)
+        if prepared != 0:
+            return prepared
         command = [engine, "--path", str(project), "tests/run_tests.tscn", "--quit-after", "10000"]
         command += ["--audio-driver", "Dummy"] if args.graphical else ["--headless"]
         try:
             result = subprocess.run(command, cwd=project, env=env, stdout=subprocess.PIPE,
                                     stderr=subprocess.STDOUT, text=True, timeout=150)
-        except subprocess.TimeoutExpired:
+        except subprocess.TimeoutExpired as error:
+            if error.output:
+                print(error.output)
             print("Test run timed out.")
             return 1
         print(result.stdout)
