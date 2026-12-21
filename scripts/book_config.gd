@@ -11,6 +11,7 @@ const NUMBER_RANGES := {
 const OUTLINE_MAX := 12
 const COLOR_LENGTHS := [7, 9]
 const BLOCK_FIELDS = ["speaker", "portrait", "image", "background", "music", "voice"]
+const MASTER_SECTION := "master_config"
 
 var lines: Dictionary[int, Dictionary] = {}
 var scene_starts := PackedInt32Array()
@@ -122,13 +123,27 @@ static func storage_path(id: String) -> String:
 	return "user://" + id + ".lines.cfg"
 
 func read_config(id: String, count: int) -> String:
-	var path := storage_path(id)
-	if not FileAccess.file_exists(path):
-		return ""
 	var info := ConfigFile.new()
-	if info.load(path) != OK:
-		return "Unable to read saved configuration."
+	var master := master_path()
+	if FileAccess.file_exists(master):
+		info.set_value(MASTER_SECTION, "json", FileAccess.get_file_as_string(master))
+		info.set_value(MASTER_SECTION, "folder", master.get_base_dir())
+	var path := storage_path(id)
+	if FileAccess.file_exists(path):
+		var saved := ConfigFile.new()
+		if saved.load(path) != OK:
+			return "Unable to read saved configuration."
+		for section in saved.get_sections():
+			info.set_value(section, "json", saved.get_value(section, "json", ""))
+			info.set_value(section, "folder", saved.get_value(section, "folder", ""))
+	if info.get_sections().is_empty():
+		return ""
 	return parse_layers(info, count)
+
+static func master_path() -> String:
+	var s := Assets._settings()
+	var folder: String = s.directories.books if s else DEFAULT_DIRS.books
+	return folder.path_join("config.json")
 
 func parse_layers(info: ConfigFile, count: int) -> String:
 	# Each import keeps its own base folder for relative media paths.
@@ -136,7 +151,7 @@ func parse_layers(info: ConfigFile, count: int) -> String:
 	for section in info.get_sections():
 		var error := parse(info.get_value(section, "json", ""), info.get_value(section, "folder", ""), count)
 		if not error.is_empty():
-			return error
+			return ("Master config: " if section == MASTER_SECTION else "") + error
 	# Compare the final merged settings, not the individual JSON blocks.
 	scene_starts.clear()
 	var previous := {}

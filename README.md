@@ -91,11 +91,38 @@ Clicks and taps can follow reading direction, put Back on a fixed edge,
 or always advance. ADV dialogue always advances. A blurred illustration
 still takes the first tap to reveal.
 
-## Per-book JSON
+## Master and per-book JSON
+
+An optional `config.json` in the configured books folder is the master config.
+With the normal home setup, create `<home>/books/config.json`. It applies
+automatically to every book with custom configuration enabled, including books
+with no individually attached file. It is not imported or copied; edits apply
+the next time a book opens. Relative media paths resolve beside `config.json`.
+
+The master uses the same format as individual configs below. It loads first,
+then each attached book config loads in order. Later nonempty fields replace
+conflicts independently: omitted fields keep the master value. This applies to
+book styles, individual furigana readings, and fields on each passage. For
+example:
+
+```json
+{
+  "text_color": "#FFF3D9",
+  "textbox_color": "#18243BEF",
+  "speaker_color": "#FFD076",
+  "furigana": { "私": "わたし", "猫": "ねこ" }
+}
+```
+
+An individual config can then change only `text_color` or `私` without
+replacing the other master values. A master normally contains book-wide styles
+and furigana. `lines` also work, but their ranges are checked separately
+against every book's passage count. **Config > Remove** detaches only the
+individual files; the master still applies.
 
 Use the switch beside **Config** in the Library to turn a book's custom
-settings on or off without removing any files. The switch defaults to on
-and is remembered separately for each book.
+settings on or off without removing any files. The switch controls both master
+and individual JSON, defaults to on, and is remembered separately for each book.
 
 Select **Add config** beside an EPUB or SRT in the Library. To try it,
 attach `books/sample-config/sample.json` to `夕焼け郵便局` on desktop and
