@@ -84,6 +84,35 @@ static func _scan_fonts(dir_path: String, result: PackedStringArray, depth: int)
 	for sub in DirAccess.get_directories_at(dir_path):
 		_scan_fonts(dir_path.path_join(sub), result, depth + 1)
 
+static func seed_backgrounds(target_dir: String) -> bool:
+	for file in DirAccess.get_files_at("res://backgrounds"):
+		var extension := file.get_extension().to_lower()
+		var image_file := file.get_basename() if extension == "import" else file
+		if image_file.get_extension().to_lower() not in Constants.IMAGE_TYPES:
+			continue
+		var target := target_dir.path_join(image_file)
+		if FileAccess.file_exists(target):
+			continue
+		var source := "res://backgrounds".path_join(image_file)
+		if FileAccess.file_exists(source) and DirAccess.copy_absolute(source, target) == OK:
+			continue
+		var texture := load(source) as Texture2D
+		if not texture or not _save_image(texture.get_image(), target):
+			return false
+	return true
+
+static func _save_image(image: Image, target: String) -> bool:
+	if not image or image.is_empty():
+		return false
+	match target.get_extension().to_lower():
+		"png":
+			return image.save_png(target) == OK
+		"jpg", "jpeg":
+			return image.save_jpg(target) == OK
+		"webp":
+			return image.save_webp(target) == OK
+	return false
+
 static func discover(options: Settings) -> void:
 	options.backgrounds = _assets(options.directories.backgrounds, Constants.IMAGE_TYPES)
 	options.tracks = _assets(options.directories.music, Constants.AUDIO_TYPES)

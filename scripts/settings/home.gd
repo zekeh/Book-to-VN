@@ -1,5 +1,7 @@
 extends VBoxContainer
 
+const Assets = preload("assets.gd")
+
 const INTRO := "BookToVN needs a home folder for editable defaults and media."
 const DETAILS := "The folder will contain defaults.ini and books, fonts, music and backgrounds folders. " \
 	+ "The sky backgrounds are copied there; the other media folders start empty."
@@ -71,23 +73,7 @@ static func _prepare_home(home: String) -> bool:
 	for key in Constants.DEFAULT_DIRS:
 		if DirAccess.make_dir_recursive_absolute(home.path_join(key)) != OK:
 			return false
-	return _copy_backgrounds(home) and _write_defaults(home)
-
-static func _copy_backgrounds(home: String) -> bool:
-	var target_dir := home.path_join("backgrounds")
-	for file in DirAccess.get_files_at("res://backgrounds"):
-		if file.get_extension().to_lower() not in Constants.IMAGE_TYPES:
-			continue
-		var target := target_dir.path_join(file)
-		if FileAccess.file_exists(target):
-			continue
-		var source := "res://backgrounds".path_join(file)
-		if DirAccess.copy_absolute(source, target) == OK:
-			continue
-		var texture := load(source) as Texture2D
-		if not texture or texture.get_image().save_png(target) != OK:
-			return false
-	return true
+	return Assets.seed_backgrounds(home.path_join("backgrounds")) and _write_defaults(home)
 
 static func _write_defaults(home: String) -> bool:
 	var target := home.path_join("defaults.ini")

@@ -46,11 +46,19 @@ static func load_defaults(options: Settings) -> void:
 		else:
 			push_warning("Could not read %s; using fallback settings." % path)
 	Assets.read_directories(options, options.preferences)
+	_seed_home_backgrounds(options)
 	Assets.discover(options)
 	if options.defaults.background not in options.backgrounds:
 		options.defaults.background = ""
 	for config in configs:
 		merge(options, options.defaults, config)
+
+static func _seed_home_backgrounds(options: Settings) -> void:
+	var folder := options.home_dir.path_join("backgrounds")
+	if options.home_dir.is_empty() or options.directories.backgrounds != folder:
+		return
+	if DirAccess.get_files_at(folder).is_empty():
+		Assets.seed_backgrounds(folder)
 
 static func refresh_folders(options: Settings) -> void:
 	var previous := options.directories
