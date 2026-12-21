@@ -2,6 +2,7 @@ extends Constants
 
 const SLIDER_HEIGHT := 40
 
+## Builds background image, solid color, and window-size controls.
 static func build_display(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Background")
 	var picker := Helpers._picker(list)
@@ -24,6 +25,7 @@ static func build_display(options: Settings, list: VBoxContainer) -> void:
 	if Settings._can_resize_window():
 		_window_options(options, list)
 
+## Creates the color swatch shown only when no background image is selected.
 static func _background_color_row(options: Settings, list: VBoxContainer) -> ColorPickerButton:
 	var row := Helpers._row(list)
 	Helpers._label(row, "Background color")
@@ -41,6 +43,7 @@ static func _background_color_row(options: Settings, list: VBoxContainer) -> Col
 	row.visible = options.background.is_empty()
 	return swatch
 
+## Builds text-to-speech, voice volume, music selection, and music volume controls.
 static func build_audio(options: Settings, list: VBoxContainer) -> void:
 	_speech_options(options, list)
 	_volume_slider(list, "Voice volume", options.voice_volume, func(percent: int):
@@ -69,6 +72,7 @@ static func build_audio(options: Settings, list: VBoxContainer) -> void:
 		options._save_preferences()
 	)
 
+## Builds the speech toggle, voice picker, and furigana-speech option.
 static func _speech_options(options: Settings, list: VBoxContainer) -> void:
 	var voices := Settings.speech_voices()
 	var toggle := Helpers._check_row(list, "Text-to-speech", options.tts_enabled,
@@ -86,6 +90,7 @@ static func _speech_options(options: Settings, list: VBoxContainer) -> void:
 		_sapi_voices(options, device_picker)
 	_wire_speech(options, toggle, device_picker, furigana)
 
+## Connects speech enablement and voice selection to saved preferences.
 static func _wire_speech(options: Settings, toggle: CheckButton,
 		device_picker: OptionButton, furigana: CheckBox) -> void:
 	toggle.toggled.connect(func(enabled: bool):
@@ -100,6 +105,7 @@ static func _wire_speech(options: Settings, toggle: CheckButton,
 	)
 	device_picker.set_item_metadata(0, "")
 
+## Creates the option to speak readings instead of annotated base text.
 static func _furigana_check(options: Settings, list: VBoxContainer) -> CheckBox:
 	var furigana := CheckBox.new()
 	furigana.text = "Read furigana instead of kanji"
@@ -112,6 +118,7 @@ static func _furigana_check(options: Settings, list: VBoxContainer) -> CheckBox:
 	)
 	return furigana
 
+## Adds Windows SAPI voices asynchronously without retaining a freed picker.
 static func _sapi_voices(options: Settings, device_picker: OptionButton) -> void:
 	var target: WeakRef = weakref(device_picker)
 	var add_sapi := func():
@@ -124,11 +131,13 @@ static func _sapi_voices(options: Settings, device_picker: OptionButton) -> void
 	else:
 		add_sapi.call()
 
+## Creates a voice picker enabled only when speech is enabled.
 static func _speech_picker(options: Settings, list: VBoxContainer) -> OptionButton:
 	var picker := Helpers._picker(list)
 	picker.disabled = not options.tts_enabled
 	return picker
 
+## Adds platform voices and selects the saved voice when present.
 static func _add_voices(picker: OptionButton, voices: Array, selected: String, suffix := "") -> void:
 	for voice in voices:
 		picker.add_item("%s (%s%s)" % [voice.name, voice.language, suffix])
@@ -136,6 +145,7 @@ static func _add_voices(picker: OptionButton, voices: Array, selected: String, s
 		if voice.id == selected:
 			picker.select(picker.item_count - 1)
 
+## Creates a percentage slider with a live caption.
 static func _volume_slider(list: VBoxContainer, title: String, initial: int, changed: Callable) -> void:
 	var caption := Helpers._label(list, "%s: %d%%" % [title, initial])
 	var volume := HSlider.new()
@@ -150,6 +160,7 @@ static func _volume_slider(list: VBoxContainer, title: String, initial: int, cha
 	)
 	list.add_child(volume)
 
+## Builds desktop window presets, including maximized mode.
 static func _window_options(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Window size")
 	var sizes := Helpers._picker(list)

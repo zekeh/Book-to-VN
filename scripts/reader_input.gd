@@ -6,13 +6,16 @@ const BACK_TAP_FRACTION := Constants.BACK_TAP_FRACTION
 var reader: Reader
 var tap_start := Vector2.ZERO
 
+## Stores the reader controlled by this input handler.
 func _init(controller: Reader) -> void:
 	reader = controller
 
-func _turn_from_side(right: bool) -> void:
-	var right_to_left := Reader.View.vertical_active()
-	reader._turn(-1 if right == right_to_left else 1)
+## Turns in the appropriate direction for horizontal or vertical reading.
+func _turn_from_side(moved_right: bool) -> void:
+	var vertical_reading := Reader.View.vertical_active()
+	reader._turn(-1 if moved_right == vertical_reading else 1)
 
+## Routes input while a book is active and no modal dialog is open.
 func handle(event: InputEvent) -> void:
 	if not globals.reading or Helpers._dialog_open():
 		return
@@ -23,11 +26,13 @@ func handle(event: InputEvent) -> void:
 	elif event is InputEventKey and event.pressed:
 		_key_input(event)
 
+## Consumes keys while an enlarged illustration is open, including Escape.
 func _preview_key(event: InputEventKey) -> void:
 	reader.get_viewport().set_input_as_handled()
 	if event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
 		reader.view.illustration.close_image()
 
+## Consumes clicks that close background-only or enlarged-image mode.
 func _preview_click(event: InputEventMouseButton) -> void:
 	if not reader.background_only and not reader.view.illustration.overlay:
 		return
@@ -39,6 +44,7 @@ func _preview_click(event: InputEventMouseButton) -> void:
 	else:
 		reader.view.illustration.close_image()
 
+## Maps a keyboard event to a configured reader shortcut.
 func _key_input(event: InputEventKey) -> void:
 	if event.is_command_or_control_pressed() or event.alt_pressed or event.meta_pressed:
 		return
@@ -52,6 +58,7 @@ func _key_input(event: InputEventKey) -> void:
 		return
 	_shortcut(action)
 
+## Consumes key repeat and shortcuts used to leave temporary reader modes.
 func _gate_action(event: InputEventKey, action: Variant) -> bool:
 	if event.echo:
 		return true
@@ -63,6 +70,7 @@ func _gate_action(event: InputEventKey, action: Variant) -> bool:
 		return true
 	return false
 
+## Executes one configured navigation, playback, or menu action.
 func _shortcut(action: String) -> void:
 	match action:
 		"left", "right":
@@ -92,6 +100,7 @@ func _shortcut(action: String) -> void:
 		"library":
 			Main.library._library()
 
+## Tracks tap distance and turns pages without treating drags as taps.
 func _tap(event: InputEvent, source: Control, forward_only := false) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		var point: Vector2 = source.get_global_transform() * event.position
@@ -103,6 +112,7 @@ func _tap(event: InputEvent, source: Control, forward_only := false) -> void:
 				return
 			reader._turn(_tap_direction())
 
+## Chooses forward or backward from the tap position and reading direction.
 func _tap_direction() -> int:
 	# Use the whole reader, even when an illustration shares the text area.
 	var bounds := Main.page.get_global_rect()

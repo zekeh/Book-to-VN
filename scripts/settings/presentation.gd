@@ -19,6 +19,7 @@ var button_theme := Theme.new()
 var hover_style: StyleBoxFlat
 var pressed_style: StyleBoxFlat
 
+## Creates shared textbox, button, hover, and pressed styles.
 func _setup_theme() -> void:
 	textbox_style = Helpers._style(INK)
 	hover_style = Helpers._style(INK)
@@ -29,9 +30,11 @@ func _setup_theme() -> void:
 		button_theme.set_stylebox("pressed", type, pressed_style)
 		button_theme.set_stylebox("hover_pressed", type, pressed_style)
 
+## Reports whether the platform allows programmatic desktop resizing.
 static func _can_resize_window() -> bool:
 	return not OS.has_feature("web") and not OS.has_feature("mobile") and DisplayServer.get_name() != "headless"
 
+## Applies a window preset or maximizes while respecting screen bounds.
 func _apply_window_size() -> void:
 	if not _can_resize_window():
 		return
@@ -46,12 +49,14 @@ func _apply_window_size() -> void:
 	window.size = window_size.min(available)
 	window.move_to_center()
 
+## Updates panel and button contrast based on the new background color.
 func _set_textbox_color(color: Color) -> void:
 	textbox_style.bg_color = color
 	var light := color.get_luminance() > LIGHT_BACKGROUND
 	hover_style.bg_color = color.darkened(HOVER_CONTRAST) if light else color.lightened(HOVER_CONTRAST)
 	pressed_style.bg_color = color.darkened(PRESSED_CONTRAST) if light else color.lightened(PRESSED_CONTRAST)
 
+## Updates normal, hover, focus, pressed, and disabled button text colors.
 func _set_font_color(color: Color) -> void:
 	font_color = color
 	for type in ["Button", "OptionButton"]:
@@ -60,12 +65,14 @@ func _set_font_color(color: Color) -> void:
 			button_theme.set_color(state, type, font_color)
 		button_theme.set_color("font_disabled_color", type, Color(font_color, DISABLED_ALPHA))
 
+## Loads the requested reader font and records a valid fallback path.
 func _select_font(path: String) -> void:
 	reader_font = load_reader_font(path)
 	font_path = path if reader_font else defaults.font
 	if not reader_font:
 		reader_font = default_font
 
+## Loads a bundled or external font and rejects unreadable or empty faces.
 static func load_font_file(path: String) -> Font:
 	if path.is_empty():
 		return ThemeDB.fallback_font
@@ -78,6 +85,7 @@ static func load_font_file(path: String) -> Font:
 			return null
 	return font if font and font.get_face_count() > 0 else null
 
+## Adds the default font as a glyph fallback for a custom reader font.
 func load_reader_font(path: String) -> Font:
 	if path == defaults.font:
 		return default_font
@@ -90,6 +98,7 @@ func load_reader_font(path: String) -> Font:
 	variation.fallbacks = [default_font]
 	return variation
 
+## Applies the current reader font, size, and color to a Label.
 func apply_font(label: Label) -> void:
 	label.add_theme_font_size_override("font_size", font_size)
 	label.add_theme_color_override("font_color", font_color)

@@ -13,6 +13,7 @@ var replay: Button
 var auto_button: Button
 var auto_timer := Timer.new()
 
+## Creates narration and autoplay nodes owned by the reader.
 func _init(controller: Reader) -> void:
 	reader = controller
 	reader.add_child(narration)
@@ -22,12 +23,14 @@ func _init(controller: Reader) -> void:
 	auto_timer.timeout.connect(_auto_advance)
 	reader.add_child(auto_timer)
 
+## Sets the external M4B and snapshots subtitle timings used by playback.
 func set_recording(path: String) -> void:
 	audio_path = path
 	# Import and config validation can parse another SRT during playback.
 	cue_starts = SRT.starts if reader.subtitles else PackedInt64Array()
 	cue_ends = SRT.ends if reader.subtitles else PackedInt64Array()
 
+## Saves the autoplay preference and reconciles any active narration range.
 func _toggle_autoplay() -> void:
 	settings.autoplay = auto_button.button_pressed
 	auto_button.text = "Auto: On" if settings.autoplay else "Auto: Off"
@@ -38,6 +41,7 @@ func _toggle_autoplay() -> void:
 	elif settings.autoplay and _line_voiced() and narration.completed:
 		_play_voice()
 
+## Starts the timer for unvoiced text or image pages when appropriate.
 func _schedule_autoplay() -> void:
 	auto_timer.stop()
 	if not globals.reading or not settings.autoplay or _line_voiced() or reader._at_end():
@@ -51,19 +55,25 @@ func _schedule_autoplay() -> void:
 		characters += globals.passages[i].replace("\n", "").length()
 	auto_timer.start(maxi(1, characters) * float(Constants.SECONDS_PER_HOUR) / settings.characters_per_hour)
 
+## Advances after a timer or narration event only when reading can continue.
 func _auto_advance() -> void:
 	if not globals.reading or auto_timer.paused or not settings.autoplay:
 		return
 	if not reader._at_end() and not Helpers._dialog_open():
 		reader._turn(1, true)
 
+## Reports whether the current book has recording, clips, or a speech voice.
 func has_voice() -> bool:
 	return not audio_path.is_empty() or globals.config.has_voice or not speech_voice.is_empty()
 
+## Reports whether the current text group should produce audible narration.
 func _line_voiced() -> bool:
-	return globals.voiced and globals.image_index < 0 and (not audio_path.is_empty() or not speech_voice.is_empty() \
-			or globals.config.lines.get(reader.view.group_start, {}).has("voice"))
+	if not globals.voiced or globals.image_index >= 0:
+		return false
+	var has_clip: bool = globals.config.lines.get(reader.view.group_start, {}).has("voice")
+	return not audio_path.is_empty() or not speech_voice.is_empty() or has_clip
 
+## Replaces annotated base text with readings for text-to-speech.
 func _furigana_text(index: int) -> String:
 	var spans := reader.ruby_for(index)
 	if spans.is_empty():
@@ -75,6 +85,7 @@ func _furigana_text(index: int) -> String:
 		cursor = span.end
 	return result + globals.passages[index].substr(cursor)
 
+## Updates narration and autoplay after a fitted page boundary changes.
 func _reflow_voice(previous_end: int) -> void:
 	if reader.view.group_end == previous_end:
 		return
@@ -84,6 +95,7 @@ func _reflow_voice(previous_end: int) -> void:
 	elif narration.speaking:
 		_play_voice()
 
+## Starts or updates the appropriate recording, voice clip, or speech synthesis.
 func _play_voice(continuous := false) -> void:
 	if not _line_voiced():
 		narration.cancel()
@@ -112,6 +124,7 @@ func _play_voice(continuous := false) -> void:
 	else:
 		_update_voice_range(true)
 
+## Plays configured line audio and disables voice with a message on failure.
 func _play_voice_clip(clip: String) -> void:
 	var stream := BookConfig.Assets.audio(clip)
 	if stream:
@@ -120,6 +133,7 @@ func _play_voice_clip(clip: String) -> void:
 		_toggle_voice()
 		Helpers._message("Could not play the voice clip: " + clip.get_file())
 
+## Speaks the current passage group, optionally substituting furigana readings.
 func _speak_page(volume: int) -> void:
 	var lines := globals.passages.slice(reader.view.group_start, reader.view.group_end)
 	if settings.tts_furigana:
@@ -128,6 +142,7 @@ func _speak_page(volume: int) -> void:
 	var text := "\n".join(lines)
 	narration.speak(text, speech_voice, volume)
 
+## Maps the current text group to recording start, end, and advance times.
 func _update_voice_range(start_playback := false) -> void:
 	# Refits and automatic turns move the cue marker, not the audio cursor.
 	var advance := cue_ends[reader.view.group_end - 1]
@@ -137,6 +152,7 @@ func _update_voice_range(start_playback := false) -> void:
 	else:
 		narration.update_range(audio_end, advance)
 
+## Saves and applies the per-book voice preference.
 func _toggle_voice() -> void:
 	globals.voiced = not globals.voiced
 	voice_toggle.text = "Voice: On" if globals.voiced else "Voice: Off"
@@ -149,6 +165,7 @@ func _toggle_voice() -> void:
 	else:
 		narration.cancel()
 
+## Disables failed narration and explains the recording or speech problem.
 func _voice_failed() -> void:
 	_toggle_voice()
 	if audio_path.is_empty():

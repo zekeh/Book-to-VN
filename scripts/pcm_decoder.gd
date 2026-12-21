@@ -15,9 +15,11 @@ var decode_queue: Array[Dictionary] = []
 var active_job := {}
 var decoding := false
 
+## Reports whether a decode is active or queued.
 func busy() -> bool:
 	return decoding or not decode_queue.is_empty()
 
+## Selects an M4B and derives a cache prefix from path, size, and modification time.
 func set_source(path: String) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if not file:
@@ -31,13 +33,16 @@ func set_source(path: String) -> bool:
 		decode_queue.clear()
 	return true
 
-static func window_start(ms: int) -> int:
-	return ms - posmod(ms, WINDOW_MS)
+## Rounds a timestamp down to its ten-minute PCM window start.
+static func window_start(milliseconds: int) -> int:
+	return milliseconds - posmod(milliseconds, WINDOW_MS)
 
+## Returns the cached PCM path for one window start.
 func pcm_file(start_ms: int) -> String:
 	return cache_prefix + str(start_ms) + ".pcm"
 
-func request(ws: int, file: String, needed: bool) -> void:
+## Queues or upgrades a window decode while deduplicating active requests.
+func request(window_start_ms: int, file: String, needed: bool) -> void:
 	for job in decode_queue:
 		if job.file == file:
 			if needed:
@@ -47,9 +52,11 @@ func request(ws: int, file: String, needed: bool) -> void:
 		if needed:
 			active_job.needed = true
 		return
-	decode_queue.append({"source": source, "start": ws, "end": ws + WINDOW_MS, "file": file, "needed": needed})
+	decode_queue.append({"source": source, "start": window_start_ms,
+		"end": window_start_ms + WINDOW_MS, "file": file, "needed": needed})
 	_pump_decode()
 
+## Starts the next queued FFmpeg worker when no decode is active.
 func _pump_decode() -> void:
 	if decoding or decode_queue.is_empty():
 		return
@@ -57,6 +64,7 @@ func _pump_decode() -> void:
 	decoding = true
 	worker.start(_decode_window.bind(active_job.source, active_job.start, active_job.end, active_job.file))
 
+## Collects a finished worker and emits only results for the current source.
 func poll() -> void:
 	if not worker.is_started() or worker.is_alive():
 		return
@@ -72,6 +80,7 @@ func poll() -> void:
 			failed.emit()
 	_pump_decode()
 
+## Decodes one M4B time range to mono PCM and atomically renames the result.
 static func _decode_window(path: String, start_ms: int, end_ms: int, out_path: String) -> String:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(PCM_DIR))
 	# A rapid page turn must never load a partially decoded window.
@@ -86,6 +95,7 @@ static func _decode_window(path: String, start_ms: int, end_ms: int, out_path: S
 		return ""
 	return out_path
 
+## Waits briefly for the worker and joins it only if decoding has finished.
 func shutdown() -> void:
 	var deadline := Time.get_ticks_msec() + Constants.MSEC_PER_SEC
 	while worker.is_alive() and Time.get_ticks_msec() < deadline:

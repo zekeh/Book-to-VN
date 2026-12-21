@@ -9,12 +9,15 @@ var label: Label
 var annotations := []
 var _warmup := 0
 
+## Calculates a readable furigana size from the main font size.
 static func font_size(base_size: int) -> int:
 	return maxi(MIN_RUBY_SIZE, roundi(base_size * RUBY_SCALE))
 
+## Returns vertical space reserved above horizontal text for furigana.
 static func reserve_height(base_size: int) -> int:
 	return font_size(base_size) + 2
 
+## Merges adjacent segments of one ruby group without joining separate groups.
 static func append_reading(runs: Array, annotation: Dictionary, bounds: Vector2, y := 0.0) -> void:
 	# Only join consecutive pairs on this row or column, never neighboring ruby elements.
 	if annotation.get("joined", false) and not runs.is_empty() and runs[-1].end == annotation.start \
@@ -25,11 +28,13 @@ static func append_reading(runs: Array, annotation: Dictionary, bounds: Vector2,
 		runs.append({"bounds": bounds, "y": y, "reading": annotation.reading})
 	runs[-1].end = annotation.end
 
+## Configures a noninteractive full-area drawing overlay.
 func _ready() -> void:
 	mouse_filter = MOUSE_FILTER_IGNORE
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	set_process(false)
 
+## Targets a Label and replaces the annotations drawn above its text.
 func configure(target: Label, items: Array) -> void:
 	label = target
 	annotations = items
@@ -38,17 +43,20 @@ func configure(target: Label, items: Array) -> void:
 	if not label.resized.is_connected(_invalidate):
 		label.resized.connect(_invalidate)
 
+## Schedules redraws while Godot’s character bounds settle.
 func _invalidate() -> void:
 	_warmup = LAYOUT_FRAMES
 	set_process(true)
 	queue_redraw()
 
+## Redraws for a few frames after configuration or resizing.
 func _process(_delta: float) -> void:
 	queue_redraw()
 	_warmup -= 1
 	if _warmup <= 0:
 		set_process(false)
 
+## Draws every furigana segment using the target Label’s typography.
 func _draw() -> void:
 	if not is_instance_valid(label) or annotations.is_empty():
 		return
@@ -61,6 +69,7 @@ func _draw() -> void:
 	for segment in _reading_segments():
 		_draw_reading(segment, font, ruby_size, color, outline_size, outline_color)
 
+## Converts character spans into joined per-line reading bounds.
 func _reading_segments() -> Array:
 	var runs := []
 	for annotation in annotations:
@@ -72,6 +81,7 @@ func _reading_segments() -> Array:
 			append_reading(runs, annotation, Vector2(segment.left, segment.right), segment.y)
 	return runs
 
+## Finds the horizontal bounds of a span on each wrapped text line.
 func _line_segments(start: int, end: int) -> Array:
 	var segments := []
 	for index in range(start, end):
@@ -89,6 +99,7 @@ func _line_segments(start: int, end: int) -> Array:
 			segments[-1].right = maxf(segments[-1].right, rect.end.x)
 	return segments
 
+## Centers one reading and its outline over its base-text bounds.
 func _draw_reading(segment: Dictionary, font: Font, ruby_size: int,
 		color: Color, outline_size: int, outline_color: Color) -> void:
 	var reading: String = segment.reading

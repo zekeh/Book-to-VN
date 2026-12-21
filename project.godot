@@ -21,7 +21,7 @@ general/text_to_speech=true
 
 [autoload]
 
-settings="*uid://dbsohqmepv3hd"
+settings="*res://scripts/settings.gd"
 globals="*res://scripts/globals.gd"
 
 [display]

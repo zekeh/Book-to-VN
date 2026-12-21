@@ -14,6 +14,7 @@ var title: Label
 var dialogue: Label
 var portrait_path := ""
 
+## Rebuilds the reader interface and presents the current text or image position.
 func build(allow_intro := false) -> void:
 	Main.reader._clear()
 	previous_pages.clear()
@@ -34,6 +35,7 @@ func build(allow_intro := false) -> void:
 	_build_footer(page)
 	reader._present_page(allow_intro)
 
+## Creates navigation, progress, chapter, save, and settings controls.
 func _build_header(page: BoxContainer) -> void:
 	var top := Helpers._row(page)
 	Helpers._button(top, "Library", Main.library._library)
@@ -55,6 +57,7 @@ func _build_header(page: BoxContainer) -> void:
 		top.resized.connect(ReaderHelper._size_header.bind(top))
 		ReaderHelper._size_header(top)
 
+## Creates the illustration and text panels and connects fitted-page resizing.
 func _build_textbox(content: BoxContainer) -> void:
 	illustration = Illustration.new(reader)
 	content.add_child(illustration)
@@ -72,6 +75,7 @@ func _build_textbox(content: BoxContainer) -> void:
 	if settings.fill_enabled():
 		reader.scroll.resized.connect(_refit.bind(reader.scroll), CONNECT_DEFERRED)
 
+## Creates the portrait, speaker, chapter label, and voice toggle.
 func _heading_row(heading: HBoxContainer) -> void:
 	portrait_path = ""
 	portrait = ReaderHelper._animated_view()
@@ -91,6 +95,7 @@ func _heading_row(heading: HBoxContainer) -> void:
 		var caption := "Voice: On" if globals.voiced else "Voice: Off"
 		reader.playback.voice_toggle = Helpers._button(heading, caption, reader.playback._toggle_voice)
 
+## Creates either the vertical column view or horizontal scrollable text view.
 func _text_area(box: VBoxContainer) -> void:
 	if vertical_active():
 		reader.scroll = ScrollContainer.new()
@@ -105,6 +110,7 @@ func _text_area(box: VBoxContainer) -> void:
 		vertical_page = null
 		_horizontal_text(box)
 
+## Creates back, autoplay, hide, replay, and next controls.
 func _build_footer(page: BoxContainer) -> void:
 	var bottom := Helpers._row(page)
 	Helpers._button(bottom, "Back", reader._turn.bind(-1))
@@ -125,6 +131,7 @@ func _build_footer(page: BoxContainer) -> void:
 	bottom.resized.connect(ReaderHelper._size_footer.bind(bottom))
 	ReaderHelper._size_footer(bottom)
 
+## Builds the horizontal passage label, ruby overlay, and measurement label.
 func _horizontal_text(box: VBoxContainer) -> void:
 	var list := Helpers._list(box)
 	ruby_spacer = Control.new()
@@ -148,6 +155,7 @@ func _horizontal_text(box: VBoxContainer) -> void:
 		reader.scroll.get_v_scroll_bar().changed.connect(
 			_scroll_to_passage.bind(dialogue, reader.scroll), CONNECT_DEFERRED)
 
+## Offsets passage furigana spans into the combined page text.
 func _ruby_items(start: int, end: int) -> Array:
 	var items := []
 	if not settings.show_furigana:
@@ -161,6 +169,7 @@ func _ruby_items(start: int, end: int) -> Array:
 		offset += globals.passages[index].length() + (passage_separator.length() if index < end - 1 else 0)
 	return items
 
+## Shows a standalone illustration and hides the text panel.
 func show_image(index: int, path: String) -> void:
 	back_limit = -1
 	group_start = index
@@ -169,6 +178,7 @@ func show_image(index: int, path: String) -> void:
 	illustration.set_image(path)
 	illustration.show()
 
+## Selects, styles, groups, and renders the current passage range.
 func show_passage(chapter: int) -> String:
 	panel.show()
 	if settings.separate_images:
@@ -197,6 +207,7 @@ func show_passage(chapter: int) -> String:
 		_render_text(page_start, line, text)
 	return text
 
+## Applies passage colors, speaker, portrait, and textbox style.
 func _apply_passage_style(index: int) -> Dictionary:
 	var line := globals.config.style_for(index)
 	var text_color: Color = line.get("text_color", settings.font_color)
@@ -211,6 +222,7 @@ func _apply_passage_style(index: int) -> Dictionary:
 		portrait.visible = portrait.texture != null
 	return line
 
+## Fits passages into the available page and prefers sentence boundaries.
 func _fill_page(index: int, end: int) -> void:
 	illustration.show_range(index, index)
 	if back_limit > index:
@@ -224,6 +236,7 @@ func _fill_page(index: int, end: int) -> void:
 	if aligned > group_start:
 		group_end = aligned
 
+## Builds an NVL history group while respecting image and scene boundaries.
 func _nvl_page(index: int, start: int, end: int) -> int:
 	group_start = _group_start(index)
 	group_end = mini(index + settings.nvl_step - (index - start) % settings.nvl_step, end)
@@ -235,6 +248,7 @@ func _nvl_page(index: int, start: int, end: int) -> int:
 	illustration.show_range(page_start, group_end - 1)
 	return page_start
 
+## Passes visible passages and their furigana to the vertical column renderer.
 func _show_vertical(page_start: int, line: Dictionary) -> void:
 	vertical_page.apply_style(line)
 	var annotations := []
@@ -243,6 +257,7 @@ func _show_vertical(page_start: int, line: Dictionary) -> void:
 	vertical_page.show_passages(globals.passages.slice(page_start, group_end),
 		group_start - page_start, annotations)
 
+## Renders horizontal text, furigana, and the first newly revealed position.
 func _render_text(page_start: int, line: Dictionary, text: String) -> void:
 	ReaderHelper._style_label(dialogue, line)
 	var prefix := ""
@@ -262,13 +277,14 @@ func _render_text(page_start: int, line: Dictionary, text: String) -> void:
 	# Wait for wrapped text to settle before scrolling to the new passage.
 	_scroll_to_passage.call_deferred(dialogue, reader.scroll)
 
-func _scroll_to_passage(current, viewport) -> void:
+## Scrolls wrapped NVL text so the new passage is visible after layout.
+func _scroll_to_passage(label: Label, scroll_view: ScrollContainer) -> void:
 	# A deferred callback can outlive its page after a quick turn or menu change.
-	if is_instance_valid(current) and current.is_inside_tree() and is_instance_valid(viewport):
-		var bar: VScrollBar = viewport.get_v_scroll_bar()
+	if is_instance_valid(label) and label.is_inside_tree() and is_instance_valid(scroll_view):
+		var bar := scroll_view.get_v_scroll_bar()
 		var offset := 0
 		if first_new_character > 0:
-			offset = int(current.position.y + current.get_character_bounds(first_new_character).position.y)
+			offset = int(label.position.y + label.get_character_bounds(first_new_character).position.y)
 		var target := clampi(offset, 0, int(bar.max_value - bar.page))
-		if viewport.scroll_vertical != target:
-			viewport.scroll_vertical = target
+		if scroll_view.scroll_vertical != target:
+			scroll_view.scroll_vertical = target

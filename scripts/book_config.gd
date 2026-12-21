@@ -2,6 +2,7 @@ class_name BookConfig
 extends Constants
 
 const Assets = preload("book_assets.gd")
+const Paths = preload("book_config_paths.gd")
 const COLORS := ["text_color", "font_color", "textbox_color", "speaker_color", "chapter_color", "outline_color"]
 const NUMBER_RANGES := {
 	"font_size": [MIN_SIZE, MAX_SIZE],
@@ -22,6 +23,7 @@ var furigana_book := {}
 var furigana_lines: Dictionary[int, Dictionary] = {}
 var fonts: Dictionary[String, Font] = {}
 
+## Resolves a configured font relative to its JSON file and caches the loaded Font.
 func _font(value: Variant, folder: String) -> Font:
 	if not value is String or value.get_extension().to_lower() not in FONT_TYPES:
 		return null
@@ -29,10 +31,11 @@ func _font(value: Variant, folder: String) -> Font:
 	if path.is_empty():
 		return null
 	if not fonts.has(path):
-		var s := Assets._settings()
-		fonts[path] = s.load_reader_font(path) if s else null
+		var options := Assets._settings()
+		fonts[path] = options.load_reader_font(path) if options else null
 	return fonts[path]
 
+## Returns book and passage styles merged, with invalid font overrides removed.
 func style_for(index: int) -> Dictionary:
 	var style := book_style.merged(lines.get(index, {}), true)
 	# An invalid override clears an inherited font without freezing the reader preference.
@@ -40,11 +43,13 @@ func style_for(index: int) -> Dictionary:
 		style.erase("font")
 	return style
 
+## Returns book-wide and passage-specific reading overrides merged.
 func furigana_for(index: int) -> Dictionary:
 	if furigana_book.is_empty():
 		return furigana_lines.get(index, {})
 	return furigana_book.merged(furigana_lines.get(index, {}), true)
 
+## Adds configured readings only where the book does not already provide ruby.
 func apply_furigana(index: int, passages: PackedStringArray, ruby_pages: Dictionary) -> Array:
 	# Config readings fill gaps only; spans the book already annotated win.
 	var spans: Array = ruby_pages.get(index, []).duplicate()
@@ -68,12 +73,14 @@ func apply_furigana(index: int, passages: PackedStringArray, ruby_pages: Diction
 		ruby_pages[index] = spans
 	return ruby_pages.get(index, [])
 
+## Reports whether a character range overlaps an existing ruby span.
 static func _covered(spans: Array, start: int, end: int) -> bool:
 	for span in spans:
 		if start < span.end and end > span.start:
 			return true
 	return false
 
+## Validates an object of source-text to reading pairs.
 func _read_furigana(value: Variant, where: String) -> Dictionary:
 	if not value is Dictionary:
 		problems.append("%s: furigana must be an object." % where)
@@ -87,6 +94,7 @@ func _read_furigana(value: Variant, where: String) -> Dictionary:
 		map[base] = reading
 	return map
 
+## Validates and applies supported font, color, and numeric style fields.
 func _read_style(entry: Dictionary, patch: Dictionary, folder: String, where: String) -> void:
 	for field in entry:
 		var value: Variant = entry[field]
@@ -103,6 +111,7 @@ func _read_style(entry: Dictionary, patch: Dictionary, folder: String, where: St
 		elif field in NUMBER_RANGES:
 			_read_number(field, value, patch, where)
 
+## Converts a color field to Color and reports malformed values.
 func _read_color(field: String, value: Variant, patch: Dictionary, where: String) -> void:
 	var valid_color: bool = value is String and value.begins_with("#") \
 		and value.length() in COLOR_LENGTHS and Color.html_is_valid(value)
@@ -111,6 +120,7 @@ func _read_color(field: String, value: Variant, patch: Dictionary, where: String
 		return
 	patch["text_color" if field == "font_color" else field] = Color.html(value)
 
+## Validates an integer style field against its allowed range.
 func _read_number(field: String, value: Variant, patch: Dictionary, where: String) -> void:
 	var bounds: Array = NUMBER_RANGES[field]
 	if typeof(value) not in [TYPE_INT, TYPE_FLOAT] or value != floorf(value) \
@@ -119,16 +129,14 @@ func _read_number(field: String, value: Variant, patch: Dictionary, where: Strin
 		return
 	patch[field] = int(value)
 
-static func storage_path(id: String) -> String:
-	return "user://" + id + ".lines.cfg"
-
+## Loads master defaults first, then individual layers in their saved order.
 func read_config(id: String, count: int) -> String:
 	var info := ConfigFile.new()
-	var master := master_path()
+	var master := Paths.master_path()
 	if FileAccess.file_exists(master):
 		info.set_value(MASTER_SECTION, "json", FileAccess.get_file_as_string(master))
 		info.set_value(MASTER_SECTION, "folder", master.get_base_dir())
-	var path := storage_path(id)
+	var path := Paths.storage_path(id)
 	if FileAccess.file_exists(path):
 		var saved := ConfigFile.new()
 		if saved.load(path) != OK:
@@ -140,11 +148,7 @@ func read_config(id: String, count: int) -> String:
 		return ""
 	return parse_layers(info, count)
 
-static func master_path() -> String:
-	var s := Assets._settings()
-	var folder: String = s.directories.books if s else DEFAULT_DIRS.books
-	return folder.path_join("config.json")
-
+## Parses JSON layers in order and computes scene boundaries from the merged result.
 func parse_layers(info: ConfigFile, count: int) -> String:
 	# Each import keeps its own base folder for relative media paths.
 	problems.clear()
@@ -162,9 +166,11 @@ func parse_layers(info: ConfigFile, count: int) -> String:
 		previous = current
 	return ""
 
+## Reports values that intentionally leave an inherited setting unchanged.
 static func _blank(value: Variant) -> bool:
 	return value == null or (value is String and value.strip_edges().is_empty())
 
+## Parses one UTF-8 JSON document and applies it to the accumulated configuration.
 func parse(text: String, folder: String, count: int) -> String:
 	var json := JSON.new()
 	if json.parse(text.trim_prefix("\ufeff")) != OK:
@@ -173,6 +179,7 @@ func parse(text: String, folder: String, count: int) -> String:
 		return "Expected a JSON object."
 	return _apply_json(json.data, folder, count)
 
+## Applies book-wide style and furigana before applying passage blocks.
 func _apply_json(data: Dictionary, folder: String, count: int) -> String:
 	var style := {}
 	_read_style(data, style, folder, "Book")
@@ -181,6 +188,7 @@ func _apply_json(data: Dictionary, folder: String, count: int) -> String:
 		furigana_book.merge(_read_furigana(data.furigana, "Book"), true)
 	return _apply_lines(data, style, folder, count)
 
+## Validates the lines container while allowing style-only configurations.
 func _apply_lines(data: Dictionary, style: Dictionary, folder: String, count: int) -> String:
 	var entries: Variant = data.get("lines", {})
 	var bad_type := not (entries is Dictionary or entries is Array)
@@ -195,6 +203,7 @@ func _apply_lines(data: Dictionary, style: Dictionary, folder: String, count: in
 	_apply_entries(entries, folder, count)
 	return ""
 
+## Applies either object-form ranges or ordered list-form blocks.
 func _apply_entries(entries: Variant, folder: String, count: int) -> void:
 	if entries is Dictionary:
 		for key in entries:
@@ -210,6 +219,7 @@ func _apply_entries(entries: Variant, folder: String, count: int) -> void:
 			key = int(key)
 		_apply_block(str(key), block, folder, count)
 
+## Validates and merges one passage or inclusive range into the configuration.
 func _apply_block(key: String, entry: Variant, folder: String, count: int) -> void:
 	var bounds := _parse_line_range(key, count)
 	if bounds.is_empty():
@@ -234,7 +244,7 @@ func _apply_block(key: String, entry: Variant, folder: String, count: int) -> vo
 			lines[index] = {}
 		lines[index].merge(patch, true)
 
-# Parses a "line" key ("5" or "3-8") into a validated 1-based [first, last] pair.
+## Converts a "line" key ("5" or "3-8") into validated one-based inclusive bounds.
 func _parse_line_range(key: String, count: int) -> Array:
 	var bounds := key.split("-")
 	var first := bounds[0].strip_edges()
@@ -245,9 +255,11 @@ func _parse_line_range(key: String, count: int) -> Array:
 		return []
 	return [int(first), int(last)]
 
+## Reports fields handled by the shared style parser rather than media parsing.
 static func _styled_field(field: String) -> bool:
 	return field == "font" or field in COLORS or field in NUMBER_RANGES
 
+## Merges one reading map into every passage in a range.
 func _apply_furigana_block(key: String, value: Variant, first: int, last: int) -> void:
 	var furigana_patch := _read_furigana(value, "Line %s" % key)
 	if furigana_patch.is_empty():
@@ -257,6 +269,7 @@ func _apply_furigana_block(key: String, value: Variant, first: int, last: int) -
 			furigana_lines[index] = {}
 		furigana_lines[index].merge(furigana_patch, true)
 
+## Validates and resolves a speaker, portrait, image, background, music, or voice field.
 func _apply_field(key: String, field: String, value: Variant, patch: Dictionary,
 		folder: String) -> void:
 	if field not in BLOCK_FIELDS:

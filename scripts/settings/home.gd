@@ -11,11 +11,13 @@ var picker := FileDialog.new()
 var path := LineEdit.new()
 var error := Label.new()
 
+## Adds the first-run home-folder setup widget.
 static func build(options: Settings, parent: Control) -> void:
 	var field := new()
 	parent.add_child(field)
 	field._setup(options)
 
+## Builds the path field, folder picker, explanation, and confirmation controls.
 func _setup(options: Settings) -> void:
 	add_theme_constant_override("separation", Helpers.LIST_GAP)
 	var heading := Helpers._label(self, "Choose a home folder", Constants.TITLE_FONT_SIZE)
@@ -40,12 +42,14 @@ func _setup(options: Settings) -> void:
 	error.add_theme_color_override("font_color", Color("ff9b8e"))
 	add_child(error)
 
+## Suggests BookToVN inside Documents, falling back to application data.
 static func _default_home() -> String:
 	var documents := OS.get_system_dir(OS.SYSTEM_DIR_DOCUMENTS)
 	if documents.is_empty():
 		documents = ProjectSettings.globalize_path("user://").trim_suffix("/")
 	return documents.path_join(DEFAULT_FOLDER)
 
+## Validates and prepares the selected home, saves it, and opens the library.
 func _choose(options: Settings) -> void:
 	var home := path.text.strip_edges()
 	if home.is_empty():
@@ -69,12 +73,14 @@ func _choose(options: Settings) -> void:
 	options._save_preferences()
 	Main.library._library()
 
+## Creates media folders, seeds sky backgrounds, and writes editable defaults.
 static func _prepare_home(home: String) -> bool:
 	for key in Constants.DEFAULT_DIRS:
 		if DirAccess.make_dir_recursive_absolute(home.path_join(key)) != OK:
 			return false
 	return Assets.seed_backgrounds(home.path_join("backgrounds")) and _write_defaults(home)
 
+## Copies bundled defaults.ini once and fills in absolute home media paths.
 static func _write_defaults(home: String) -> bool:
 	var target := home.path_join("defaults.ini")
 	if FileAccess.file_exists(target):

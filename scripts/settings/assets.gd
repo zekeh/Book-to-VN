@@ -3,11 +3,13 @@ extends Constants
 const MAX_FONT_DEPTH := 4
 const MAX_SYSTEM_FONTS := 2000
 
+## Applies directory entries from one config file using its location for relative paths.
 static func read_directories(options: Settings, config: ConfigFile, base := "") -> void:
 	for key in options.directories:
 		if config.has_section_key("directories", key):
 			_read_directory(options, key, config.get_value("directories", key, ""), base)
 
+## Validates and applies one configured directory with bundled fallback behavior.
 static func _read_directory(options: Settings, key: String, value: Variant, base := "") -> void:
 	if not value is String or value.strip_edges().is_empty():
 		return
@@ -18,6 +20,7 @@ static func _read_directory(options: Settings, key: String, value: Variant, base
 	else:
 		push_warning("Missing %s directory: %s. Using %s." % [key, path, options.directories[key]])
 
+## Resolves absolute, resource, user-data, and relative directory paths.
 static func _dir_path(value: String, base := "") -> String:
 	var path: String = value.replace("\\", "/")
 	if path.is_absolute_path() or path.begins_with("res://") or path.begins_with("user://"):
@@ -32,6 +35,7 @@ static func _dir_path(value: String, base := "") -> String:
 			base = OS.get_executable_path().get_base_dir()
 	return base.path_join(path)
 
+## Lists supported files from resource packs and external directories without duplicates.
 static func _assets(folder: String, extensions: Array) -> PackedStringArray:
 	var result := PackedStringArray()
 	var dirs := [folder]
@@ -51,6 +55,7 @@ static func _assets(folder: String, extensions: Array) -> PackedStringArray:
 	result.sort()
 	return result
 
+## Finds installed fonts on Windows, macOS, and Linux with bounded recursion.
 static func _system_fonts() -> PackedStringArray:
 	var roots := PackedStringArray()
 	var home := OS.get_environment("HOME")
@@ -75,6 +80,7 @@ static func _system_fonts() -> PackedStringArray:
 		return a.get_file().get_basename().to_lower() < b.get_file().get_basename().to_lower())
 	return PackedStringArray(sorted)
 
+## Recursively collects supported font files up to depth and count limits.
 static func _scan_fonts(dir_path: String, result: PackedStringArray, depth: int) -> void:
 	if depth > MAX_FONT_DEPTH or result.size() > MAX_SYSTEM_FONTS or not DirAccess.dir_exists_absolute(dir_path):
 		return
@@ -84,6 +90,7 @@ static func _scan_fonts(dir_path: String, result: PackedStringArray, depth: int)
 	for sub in DirAccess.get_directories_at(dir_path):
 		_scan_fonts(dir_path.path_join(sub), result, depth + 1)
 
+## Copies bundled skies, decoding imported texture resources in exported builds.
 static func seed_backgrounds(target_dir: String) -> bool:
 	for file in DirAccess.get_files_at("res://backgrounds"):
 		var extension := file.get_extension().to_lower()
@@ -101,6 +108,7 @@ static func seed_backgrounds(target_dir: String) -> bool:
 			return false
 	return true
 
+## Saves image data using the format indicated by the target extension.
 static func _save_image(image: Image, target: String) -> bool:
 	if not image or image.is_empty():
 		return false
@@ -113,6 +121,7 @@ static func _save_image(image: Image, target: String) -> bool:
 			return image.save_webp(target) == OK
 	return false
 
+## Refreshes background, music, and font choices from all configured locations.
 static func discover(options: Settings) -> void:
 	options.backgrounds = _assets(options.directories.backgrounds, Constants.IMAGE_TYPES)
 	options.tracks = _assets(options.directories.music, Constants.AUDIO_TYPES)

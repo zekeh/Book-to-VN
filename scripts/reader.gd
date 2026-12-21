@@ -25,6 +25,7 @@ var progress: Label
 var next: Button
 var scroll: ScrollContainer
 
+## Creates the persistent reader view, playback, input, and scene-audio controllers.
 func _init() -> void:
 	view = View.new(self)
 	add_child(scene_music)
@@ -32,9 +33,11 @@ func _init() -> void:
 	playback = Playback.new(self)
 	controls = ReaderInput.new(self)
 
+## Routes keyboard and pointer input through the reader input controller.
 func _input(event: InputEvent) -> void:
 	controls.handle(event)
 
+## Adds the full-window animated scene background behind the interface.
 func attach_background(parent: Control) -> void:
 	scene_background.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	scene_background.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
@@ -42,6 +45,7 @@ func attach_background(parent: Control) -> void:
 	parent.add_child(scene_background)
 	scene_background.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 
+## Hides or restores the interface while pausing autoplay and narration.
 func toggle_background() -> void:
 	if not globals.reading or chapter_intro:
 		return
@@ -51,12 +55,15 @@ func toggle_background() -> void:
 	# Pause both active audio and the decoder's handoff to the next clip.
 	playback.narration.pause_voice(background_only)
 
+## Reports whether the current passage or illustration is the book’s final reading position.
 func _at_end() -> bool:
 	var total := globals.passages.size()
 	if globals.image_index >= 0:
-		return globals.position_index == total and globals.image_index + 1 == ReaderHelper.image_count(globals.position_index)
+		var last_image := globals.image_index + 1 == ReaderHelper.image_count(globals.position_index)
+		return globals.position_index == total and last_image
 	return ReaderHelper.skip_contents(view.group_end) == total and ReaderHelper.image_count(total) == 0
 
+## Moves one position in the requested direction and presents the resulting page.
 func _turn(delta: int, automatic := false) -> void:
 	if chapter_intro:
 		_finish_intro()
@@ -68,6 +75,7 @@ func _turn(delta: int, automatic := false) -> void:
 		return
 	_present_page(delta > 0, automatic and globals.position_index == view.group_end)
 
+## Advances through text and images, or finishes and returns to the library.
 func _turn_forward() -> bool:
 	if _at_end():
 		# Prevent leave_page() from saving the final spoken line over the restart.
@@ -88,6 +96,7 @@ func _turn_forward() -> bool:
 		globals.image_index = 0 if ReaderHelper.image_count(globals.position_index) else -1
 	return true
 
+## Moves to the previous text or image position when one exists.
 func _turn_backward() -> bool:
 	if globals.image_index > 0:
 		globals.image_index -= 1
@@ -101,6 +110,7 @@ func _turn_backward() -> bool:
 		return false
 	return true
 
+## Shows a chapter intro when appropriate and otherwise renders the current page.
 func _present_page(allow_intro: bool, continuous := false) -> void:
 	if allow_intro and globals.image_index < 0 and not globals.chapter_titles.is_empty():
 		var chapter := globals.chapter_starts.bsearch(globals.position_index)
@@ -114,6 +124,7 @@ func _present_page(allow_intro: bool, continuous := false) -> void:
 			return
 	_show_text(false, continuous)
 
+## Frees the chapter intro overlay and restores the reader interface.
 func _remove_intro() -> void:
 	if chapter_intro:
 		chapter_intro.hide()
@@ -121,17 +132,20 @@ func _remove_intro() -> void:
 		chapter_intro = null
 		Main.page.show()
 
+## Dismisses the active chapter intro and displays the chapter’s first passage.
 func _finish_intro() -> void:
 	if chapter_intro:
 		_remove_intro()
 		_show_text()
 
+## Detects CJK text that can use the vertical reading layout.
 static func _supports_vertical() -> bool:
 	for text in globals.passages:
 		if _cjk.search(text):
 			return true
 	return false
 
+## Changes configured background and music only when their scene values differ.
 func _apply_scene(line: Dictionary) -> void:
 	var background: String = line.get("background", "")
 	if background != current_background:
@@ -147,6 +161,7 @@ func _apply_scene(line: Dictionary) -> void:
 			scene_music.volume_linear = settings.music_volume / float(Constants.VOLUME_MAX)
 			scene_music.play()
 
+## Parses and loads an imported EPUB or SRT, then restores its reading state.
 func open_book(id: String) -> void:
 	var state := ConfigFile.new()
 	var path := "user://" + id
@@ -171,6 +186,7 @@ func open_book(id: String) -> void:
 	ReaderHelper._apply_book_config(id)
 	_resume_book(true)
 
+## Returns furigana for a passage, applying configured readings once per passage.
 func ruby_for(index: int) -> Array:
 	if not _furigana_done.has(index):
 		_furigana_done[index] = true
@@ -178,6 +194,7 @@ func ruby_for(index: int) -> Array:
 			globals.config.apply_furigana(index, globals.passages, globals.ruby_pages)
 	return globals.ruby_pages.get(index, [])
 
+## Restores voice, resume position, and optionally the current chapter intro.
 func _resume_book(allow_intro := false) -> void:
 	playback.speech_voice = settings.speech_voice(globals.passages) if playback.audio_path.is_empty() else ""
 	globals.voiced = playback.has_voice() and globals.state.get_value("book", "voice", true)
@@ -186,12 +203,14 @@ func _resume_book(allow_intro := false) -> void:
 		index = globals.state.get_value("book", "spoken_line", index)
 	_load_slot(index, "resume", allow_intro)
 
+## Leaves the current book page and frees every interface child.
 func _clear() -> void:
 	leave_page()
 	for child in Main.page.get_children():
 		Main.page.remove_child(child)
 		child.queue_free()
 
+## Stops scene media, saves narration progress when needed, and closes overlays.
 func leave_page() -> void:
 	if is_instance_valid(view.illustration):
 		view.illustration.close_image()
@@ -211,6 +230,7 @@ func leave_page() -> void:
 	playback.narration.cancel()
 	globals.reading = false
 
+## Renders text or an image page and updates progress, chapter, and controls.
 func _show_text(reflow := false, continuous := false) -> void:
 	if chapter_intro:
 		return
@@ -226,13 +246,14 @@ func _show_text(reflow := false, continuous := false) -> void:
 	if playback.has_voice():
 		playback.replay.disabled = not playback._line_voiced()
 	progress.text = "%d / %d" % [view.group_end, globals.passages.size()]
-	_update_chapter_label(chapter)
+	ReaderHelper._update_chapter_label(self, chapter)
 	next.text = "Finish" if _at_end() else "Next"
 	if reflow:
 		playback._reflow_voice(previous_end)
 		return
 	_after_show(new_text, continuous)
 
+## Saves the new position, starts narration or autoplay, and optionally copies text.
 func _after_show(new_text: String, continuous: bool) -> void:
 	playback._schedule_autoplay()
 	if subtitles and globals.state.has_section_key("book", "spoken_line"):
@@ -243,8 +264,9 @@ func _after_show(new_text: String, continuous: bool) -> void:
 	else:
 		playback.narration.cancel()
 	if settings.auto_copy:
-		_copy_page(new_text)
+		ReaderHelper._copy_page(self, new_text)
 
+## Presents one standalone illustration and suspends spoken narration.
 func _show_image_page() -> void:
 	playback.narration.cancel()
 	if playback.has_voice():
@@ -255,42 +277,23 @@ func _show_image_page() -> void:
 	_save("resume")
 	playback._schedule_autoplay()
 
-func _update_chapter_label(chapter: int) -> void:
-	if subtitles:
-		return
-	if chapter == 0:
-		chapter_label.text = "Front matter"
-	elif globals.position_index >= globals.chapter_end:
-		chapter_label.text = "Back matter"
-	else:
-		chapter_label.text = "Chapter %d / %d" % [chapter, globals.chapter_starts.size()]
-
-func _copy_page(new_text: String) -> void:
-	if not DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
-		return
-	if settings.fill_enabled():
-		# Let the containers settle before copying the fitted page.
-		var current_view := scroll
-		await get_tree().process_frame
-		if not globals.reading or current_view != scroll or globals.image_index >= 0:
-			return
-		new_text = view.passage_separator.join(globals.passages.slice(view.group_start, view.group_end))
-	if DisplayServer.clipboard_get() != new_text:
-		DisplayServer.clipboard_set(new_text)
-
+## Writes the current text and image position to a named save slot.
 func _save(slot: String) -> void:
 	globals.state.set_value("saves", slot, globals.position_index)
 	globals.state.set_value("images", slot, globals.image_index)
 	if globals.state.save("user://" + book_id + ".cfg") != OK:
 		Helpers._message("Could not save reading position.")
 
+## Saves to a numbered slot and reopens the save menu.
 func _store_slot(slot: String) -> void:
 	_save(slot)
 	ReaderHelper.show_slots(self)
 
+## Restores a text and image position, clamping and skipping hidden contents.
 func _load_slot(index: int, slot := "", allow_intro := true) -> void:
 	globals.position_index = ReaderHelper.skip_contents(clampi(index, 0, globals.passages.size()))
 	if globals.position_index == globals.passages.size() and not ReaderHelper.image_count(globals.position_index):
 		globals.position_index = ReaderHelper.skip_contents(globals.position_index - 1, true)
-	globals.image_index = globals.state.get_value("images", slot, 0) if slot and index == globals.position_index else 0
+	var saved_image: int = globals.state.get_value("images", slot, 0)
+	globals.image_index = saved_image if slot and index == globals.position_index else 0
 	view.build(allow_intro)

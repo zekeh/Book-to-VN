@@ -10,6 +10,7 @@ var speech_backend: Node
 
 var clip_mode := false
 
+## Connects clip, Windows SAPI, and platform speech completion callbacks.
 func _ready() -> void:
 	set_process(false)
 	finished.connect(_clip_finished)
@@ -18,6 +19,7 @@ func _ready() -> void:
 	if DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
 		DisplayServer.tts_set_utterance_callback(DisplayServer.TTS_UTTERANCE_ENDED, _speech_finished)
 
+## Starts speech using SAPI or the platform TTS backend and honors paused processing.
 func speak(text: String, voice: String, volume: int) -> void:
 	speaking = true
 	if voice.begins_with("sapi:"):
@@ -29,11 +31,13 @@ func speak(text: String, voice: String, volume: int) -> void:
 	if process_mode == Node.PROCESS_MODE_DISABLED:
 		pause_voice(true)
 
+## Reports failure only for the current speech generation.
 func _speech_failed(id: int) -> void:
 	if speaking and id == generation:
 		speaking = false
 		decode_failed.emit()
 
+## Finishes only the current speech generation, ignoring stale callbacks.
 func _speech_finished(id: int) -> void:
 	# A stopped page can finish asynchronously after a turn or Replay.
 	if speaking and id == generation:
@@ -41,6 +45,7 @@ func _speech_finished(id: int) -> void:
 		completed = true
 		passage_finished.emit()
 
+## Pauses or resumes speech and this node’s processing.
 func pause_voice(paused: bool) -> void:
 	process_mode = Node.PROCESS_MODE_DISABLED if paused else Node.PROCESS_MODE_INHERIT
 	if speaking:
@@ -51,11 +56,13 @@ func pause_voice(paused: bool) -> void:
 		else:
 			DisplayServer.tts_resume()
 
+## Emits completion for a played voice clip.
 func _clip_finished() -> void:
 	if clip_mode:
 		completed = true
 		passage_finished.emit()
 
+## Invalidates callbacks and stops speech, clips, and the current stream.
 func cancel() -> void:
 	generation += 1
 	if speaking:
@@ -69,6 +76,7 @@ func cancel() -> void:
 	stop()
 	stream = null
 
+## Plays a voice clip once, disabling any imported music looping.
 func play_clip(clip: AudioStream) -> void:
 	cancel()
 	# Imported audio may be set to loop as music. Never loop a spoken line.

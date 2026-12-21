@@ -6,6 +6,7 @@ const HAS_CONFIG := 4
 const HAS_IMAGES := 2
 const HAS_SOURCE := 1
 
+## Builds the deduplicated library list from imported books and their metadata.
 static func _book_entries() -> Dictionary:
 	var entries := {}
 	var order := PackedStringArray()
@@ -27,6 +28,7 @@ static func _book_entries() -> Dictionary:
 			order.append(key)
 	return {"order": order, "entries": entries}
 
+## Returns the saved content signature, rebuilding it for older metadata.
 static func _entry_signature(id: String, ext: String, info: ConfigFile) -> String:
 	var signature: String = info.get_value("book", "signature", "")
 	if signature.is_empty():
@@ -36,6 +38,7 @@ static func _entry_signature(id: String, ext: String, info: ConfigFile) -> Strin
 			info.save("user://" + id + ".cfg")
 	return signature if not signature.is_empty() else id
 
+## Hashes book content while excluding EPUB reader metadata from identity.
 static func _content_signature(path: String, ext: String) -> String:
 	if ext == "srt":
 		return FileAccess.get_sha256(path)
@@ -59,6 +62,7 @@ static func _content_signature(path: String, ext: String) -> String:
 	archive.close()
 	return hash_ctx.finish().hex_encode()
 
+## Ranks duplicate entries by which has the most useful saves, config, images, or source.
 static func _book_score(entry: Dictionary) -> int:
 	var info: ConfigFile = entry.info
 	var score := 0
@@ -66,12 +70,13 @@ static func _book_score(entry: Dictionary) -> int:
 		score += HAS_SAVES
 	if info.has_section("images") and info.get_section_keys("images").size() > 0:
 		score += HAS_IMAGES
-	if FileAccess.file_exists(BookConfig.storage_path(entry.id)):
+	if FileAccess.file_exists(BookConfig.Paths.storage_path(entry.id)):
 		score += HAS_CONFIG
 	if info.has_section_key("book", "source"):
 		score += HAS_SOURCE
 	return score
 
+## Chooses between duplicate entries by completeness, age, then stable ID order.
 static func _preferred_book(current: Dictionary, candidate: Dictionary) -> Dictionary:
 	var current_score := _book_score(current)
 	var candidate_score := _book_score(candidate)
@@ -83,6 +88,7 @@ static func _preferred_book(current: Dictionary, candidate: Dictionary) -> Dicti
 		return candidate if candidate_time < current_time else current
 	return candidate if candidate.id < current.id else current
 
+## Finds the best existing copy of a book other than the supplied import ID.
 static func _find_duplicate(id: String, ext: String, signature: String) -> String:
 	if signature.is_empty():
 		return ""
@@ -93,6 +99,7 @@ static func _find_duplicate(id: String, ext: String, signature: String) -> Strin
 			best = entry
 	return best.id if not best.is_empty() else ""
 
+## Reads candidate metadata when an ID and content signature could match.
 static func _matching_entry(file: String, id: String, ext: String, signature: String) -> Dictionary:
 	if file.get_extension() != ext:
 		return {}

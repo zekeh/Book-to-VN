@@ -15,12 +15,14 @@ const FADE_IN := 0.2
 const FADE_OUT := 0.3
 const MIN_COUNTER_SIZE := 10
 
+## Creates an aspect-preserving animated image widget.
 static func _animated_view() -> AnimatedView:
 	var view := AnimatedView.new()
 	view.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	view.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	return view
 
+## Applies merged book style with reader preferences as fallbacks.
 static func _style_label(label: Label, style: Dictionary) -> void:
 	label.add_theme_font_override("font", style.get("font", settings.reader_font))
 	label.add_theme_font_size_override("font_size", style.get("font_size", settings.font_size))
@@ -28,27 +30,33 @@ static func _style_label(label: Label, style: Dictionary) -> void:
 	label.add_theme_color_override("font_outline_color", style.get("outline_color", Color.BLACK))
 	label.add_theme_constant_override("outline_size", style.get("outline_size", 0))
 
+## Reports whether text ends at punctuation suitable for a page boundary.
 static func _sentence_end(text: String) -> bool:
 	text = text.strip_edges()
 	return not text.is_empty() and \
 		text.right(1) in "。！？!?…」』）》〉」\".!?'"
 
+## Returns the greatest sorted boundary at or before an index.
 static func _floor_boundary(marks, index: int) -> int:
 	var hit: int = marks.bsearch(index, false)
 	return marks[hit - 1] if hit > 0 else 0
 
+## Adjusts footer spacing and font size for narrow windows.
 static func _size_footer(bottom: HBoxContainer) -> void:
 	_size_row(bottom, bottom.get_viewport_rect().size.x < COMPACT_FOOTER, BUTTON_FONT_SIZE)
 
+## Adjusts header spacing and font size for narrow windows.
 static func _size_header(top: HBoxContainer) -> void:
 	var width := Main.page.size.x
 	_size_row(top, width < COMPACT_HEADER, BUTTON_FONT_SIZE if width < FULL_HEADER else FONT_SIZE)
 
+## Applies compact or normal typography to every control in a row.
 static func _size_row(row: HBoxContainer, compact: bool, pixels: int) -> void:
 	row.add_theme_constant_override("separation", COMPACT_GAP if compact else ROW_GAP)
 	for child in row.get_children():
 		child.add_theme_font_size_override("font_size", COMPACT_FONT_SIZE if compact else pixels)
 
+## Publishes the most recent EPUB parse into shared reader state.
 static func _load_epub() -> void:
 	globals.image_pages = EPUB.image_pages
 	globals.ruby_pages = EPUB.ruby_pages
@@ -58,6 +66,7 @@ static func _load_epub() -> void:
 	globals.contents_ends = EPUB.contents_ends
 	globals.chapter_end = EPUB.chapter_end
 
+## Loads enabled JSON configuration and registers its illustrations.
 static func _apply_book_config(id: String) -> void:
 	globals.config = BookConfig.new()
 	if globals.state.get_value("book", "config_enabled", true):
@@ -76,6 +85,7 @@ static func _apply_book_config(id: String) -> void:
 				globals.image_pages[index] = []
 			globals.image_pages[index].append("config://" + str(index))
 
+## Returns how many standalone turns an image anchor requires.
 static func image_count(index: int) -> int:
 	if not globals.image_pages.has(index):
 		return 0
@@ -84,6 +94,7 @@ static func image_count(index: int) -> int:
 	var inline_count := 1 if not settings.separate_images and index < globals.passages.size() else 0
 	return globals.image_pages[index].size() - inline_count
 
+## Moves forward or backward over generated ranges of printed contents.
 static func skip_contents(index: int, backward := false) -> int:
 	var pos := globals.contents_starts.bsearch(index, false) - 1
 	while pos >= 0 and index >= globals.contents_starts[pos] and index < globals.contents_ends[pos]:
@@ -97,6 +108,7 @@ static func skip_contents(index: int, backward := false) -> int:
 				break
 	return index
 
+## Publishes subtitle state and maps audiobook chapters into shared reader state.
 static func _load_srt(audio_path: String) -> void:
 	globals.image_pages.clear()
 	globals.ruby_pages.clear()
@@ -107,6 +119,7 @@ static func _load_srt(audio_path: String) -> void:
 	globals.chapter_titles = SRT.chapter_titles
 	globals.chapter_starts = PackedInt32Array([0]) if globals.chapter_titles.is_empty() else SRT.chapter_starts
 
+## Builds the chapter menu and highlights the current chapter.
 static func show_chapters(reader: Reader) -> void:
 	reader._clear()
 	var header := Helpers._row(Main.page)
@@ -124,6 +137,7 @@ static func show_chapters(reader: Reader) -> void:
 		if active:
 			(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
 
+## Builds numbered save slots and the read-from-start action.
 static func show_slots(reader: Reader) -> void:
 	reader._clear()
 	var header := Helpers._row(Main.page)
@@ -141,6 +155,7 @@ static func show_slots(reader: Reader) -> void:
 		Helpers._button(row, "Save" if saved < 0 else "Overwrite", reader._store_slot.bind(slot), true)
 	Helpers._button(list, "Read from start", reader._load_slot.bind(0))
 
+## Creates a tappable full-window chapter title with a timed fade.
 static func show_chapter_intro(chapter: int, finish: Callable) -> Control:
 	var cover := Button.new()
 	cover.focus_mode = Control.FOCUS_NONE
@@ -160,6 +175,7 @@ static func show_chapter_intro(chapter: int, finish: Callable) -> Control:
 	_intro_fade(cover, finish)
 	return cover
 
+## Styles and scales the chapter-intro caption.
 static func _intro_label(cover: Button, caption: String) -> void:
 	var label := Helpers._label(cover, caption)
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -175,6 +191,7 @@ static func _intro_label(cover: Button, caption: String) -> void:
 	cover.resized.connect(resize)
 	resize.call()
 
+## Animates the chapter-intro fade and schedules its completion.
 static func _intro_fade(cover: Button, finish: Callable) -> void:
 	var fade := cover.create_tween()
 	cover.modulate.a = 0
@@ -183,6 +200,33 @@ static func _intro_fade(cover: Button, finish: Callable) -> void:
 	fade.tween_property(cover, "modulate:a", 0.0, FADE_OUT)
 	fade.tween_callback(finish)
 
+## Labels front matter, numbered chapters, or back matter for EPUB books.
+static func _update_chapter_label(reader: Reader, chapter: int) -> void:
+	if reader.subtitles:
+		return
+	if chapter == 0:
+		reader.chapter_label.text = "Front matter"
+	elif globals.position_index >= globals.chapter_end:
+		reader.chapter_label.text = "Back matter"
+	else:
+		reader.chapter_label.text = "Chapter %d / %d" % [chapter, globals.chapter_starts.size()]
+
+## Copies newly revealed text after waiting for fitted-page layout when necessary.
+static func _copy_page(reader: Reader, new_text: String) -> void:
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_CLIPBOARD):
+		return
+	if settings.fill_enabled():
+		# Let the containers settle before copying the fitted page.
+		var current_view := reader.scroll
+		await reader.get_tree().process_frame
+		if not globals.reading or current_view != reader.scroll or globals.image_index >= 0:
+			return
+		new_text = reader.view.passage_separator.join(globals.passages.slice(
+			reader.view.group_start, reader.view.group_end))
+	if DisplayServer.clipboard_get() != new_text:
+		DisplayServer.clipboard_set(new_text)
+
+## Sizes the progress counter to its widest possible text.
 static func _layout_counter(counter: Control, label: Label) -> void:
 	# Reserve the widest position once per layout, keeping the slash stationary.
 	var font := label.get_theme_font("font")

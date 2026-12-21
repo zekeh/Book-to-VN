@@ -17,6 +17,7 @@ var swap := ConfirmationDialog.new()
 var conflict := ""
 var tap_hint: Label
 
+## Builds tap behavior and keyboard shortcut controls.
 func build(owner_settings: Settings) -> void:
 	options = owner_settings
 	add_theme_constant_override("separation", Constants.ROW_GAP)
@@ -25,6 +26,7 @@ func build(owner_settings: Settings) -> void:
 	_key_rows()
 	_stop()
 
+## Builds tap-mode selection, reset, and explanatory hint controls.
 func _tap_controls() -> void:
 	var header := Helpers._row(self)
 	Helpers._label(header, "Click or tap")
@@ -42,6 +44,7 @@ func _tap_controls() -> void:
 	tap_hint = Helpers._label(self, "", Constants.HINT_FONT_SIZE)
 	_update_hint()
 
+## Builds one row per configurable reader shortcut and the key-conflict dialog.
 func _key_rows() -> void:
 	add_child(HSeparator.new())
 	Helpers._label(self, "Keyboard", Constants.SECTION_FONT_SIZE)
@@ -61,6 +64,7 @@ func _key_rows() -> void:
 	swap.canceled.connect(_stop)
 	add_child(swap)
 
+## Explains the currently selected tap mode.
 func _update_hint() -> void:
 	if options.tap_mode == Settings.TapMode.ADVANCE:
 		tap_hint.text = "Tap anywhere to advance. Use the Back button to go back."
@@ -68,6 +72,7 @@ func _update_hint() -> void:
 		var back_percent := roundi(Constants.BACK_TAP_FRACTION * Constants.PERCENT_SCALE)
 		tap_hint.text = "The back zone covers %d%% of the page. ADV dialogue always advances." % back_percent
 
+## Ends key capture and restores every shortcut button label.
 func _stop() -> void:
 	set_process_input(false)
 	waiting = ""
@@ -78,6 +83,7 @@ func _stop() -> void:
 		buttons[action].tooltip_text = key
 		buttons[action].accessibility_name = NAMES[action] + ": " + key
 
+## Starts or cancels capture for one shortcut action.
 func _listen(action: String) -> void:
 	var cancel := waiting == action
 	_stop()
@@ -88,6 +94,7 @@ func _listen(action: String) -> void:
 	buttons[action].tooltip_text = "Press a key or click to cancel"
 	set_process_input(true)
 
+## Captures a replacement key or cancels when the user clicks elsewhere.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 		if not buttons[waiting].get_global_rect().has_point(event.position):
@@ -110,6 +117,7 @@ func _input(event: InputEvent) -> void:
 	options._save_preferences()
 	_stop()
 
+## Normalizes valid key events and rejects modifiers, repeats, and unsupported keys.
 static func _key_code(event: InputEventKey) -> Key:
 	if not event.pressed or event.echo or event.is_command_or_control_pressed() \
 	 	or event.alt_pressed or event.meta_pressed:
@@ -119,6 +127,7 @@ static func _key_code(event: InputEventKey) -> Key:
 		return KEY_NONE
 	return KEY_ENTER if code == KEY_KP_ENTER else code
 
+## Swaps two conflicting shortcuts and saves the result.
 func _swap_keys() -> void:
 	var previous: int = options.shortcuts[waiting]
 	options.shortcuts[waiting] = options.shortcuts[conflict]
@@ -126,6 +135,7 @@ func _swap_keys() -> void:
 	options._save_preferences()
 	_stop()
 
+## Restores default tap and keyboard controls and refreshes every label.
 func _reset() -> void:
 	options.reset_controls()
 	taps.select(options.tap_mode)

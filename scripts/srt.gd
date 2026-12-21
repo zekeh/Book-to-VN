@@ -16,9 +16,8 @@ static var chapter_titles := PackedStringArray()
 
 static var _chapter_time := RegEx.create_from_string("\\s+-\\s+\\d{1,2}:\\d{2}:\\d{2}\\s*$")
 
-# Audiobook chapter markers live in the M4B, not the SRT. Map each marker's
-# timestamp onto the first cue at or after it so saves and configs keep
-# using passage numbers.
+## Maps M4B chapter timestamps to the first subtitle cue at or after each marker.
+## Markers live in the M4B rather than the SRT, so saves and configs keep passage numbers.
 static func read_audio_chapters(audio_path: String) -> void:
 	chapter_starts = PackedInt32Array()
 	chapter_titles = PackedStringArray()
@@ -38,6 +37,7 @@ static func read_audio_chapters(audio_path: String) -> void:
 		chapter_starts.append(index)
 		chapter_titles.append(_chapter_time.sub(title, "", true).strip_edges())
 
+## Parses timed SRT cues, discarding invalid or empty entries and resetting prior state.
 static func read_book(path: String) -> bool:
 	chapter_starts = PackedInt32Array()
 	chapter_titles = PackedStringArray()
@@ -66,6 +66,7 @@ static func read_book(path: String) -> bool:
 		ends.append(end)
 	return not passages.is_empty()
 
+## Converts one captured SRT timestamp into milliseconds.
 static func _milliseconds(cue: RegExMatch, offset: int) -> int:
 	var seconds := int(cue.get_string(offset)) * Constants.SECONDS_PER_HOUR
 	seconds += int(cue.get_string(offset + 1)) * Constants.SECONDS_PER_MINUTE
@@ -73,6 +74,7 @@ static func _milliseconds(cue: RegExMatch, offset: int) -> int:
 	var fraction := cue.get_string(offset + 3).rpad(FRACTION_DIGITS, "0")
 	return seconds * Constants.MSEC_PER_SEC + int(fraction)
 
+## Finds the M4B beside an SRT source when its base filename matches.
 static func matching_audio(source: String) -> String:
 	if source.is_empty() or not OS.has_feature("pc"):
 		return ""

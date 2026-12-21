@@ -15,6 +15,7 @@ static var library: Library
 static var reader: Reader
 static var instance: Main
 
+## Creates the library, reader, theme, import pickers, and initial page.
 func _ready() -> void:
 	instance = self
 	page = VBoxContainer.new()
@@ -41,6 +42,7 @@ func _ready() -> void:
 		_auto_import_books()
 	library._library()
 
+## Imports new EPUB and SRT files from configured and portable books folders.
 static func _auto_import_books() -> void:
 	var folders := PackedStringArray([settings.directories.books])
 	var bundled := folders[0].trim_suffix("/") == DEFAULT_DIRS.books.trim_suffix("/")
@@ -58,6 +60,7 @@ static func _auto_import_books() -> void:
 	if changed and history.save(IMPORT_HISTORY) != OK:
 		push_warning("Could not save automatic import history.")
 
+## Validates and imports one candidate file, recording successful automatic imports.
 static func _import_file(folder: String, filename: String, history: ConfigFile) -> bool:
 	var ext := filename.get_extension().to_lower()
 	if ext not in Constants.BOOK_TYPES:
@@ -77,6 +80,7 @@ static func _import_file(folder: String, filename: String, history: ConfigFile) 
 		return true
 	return false
 
+## Removes a duplicate import and optionally opens the preferred existing copy.
 static func _drop_duplicate(path: String, id: String, signature: String, automatic: bool) -> bool:
 	var ext := path.get_extension()
 	var duplicate := Library.Index._find_duplicate(id, ext, signature)
@@ -87,6 +91,7 @@ static func _drop_duplicate(path: String, id: String, signature: String, automat
 		reader.open_book(duplicate)
 	return true
 
+## Checks file identity and confirms an EPUB or SRT yields readable passages.
 static func _verify_book(path: String, id: String, ext: String) -> String:
 	if FileAccess.get_sha256(path) == id and (SRT.read_book(path) if ext == "srt" else EPUB.new().read_book(path)):
 		return ""
@@ -94,6 +99,7 @@ static func _verify_book(path: String, id: String, ext: String) -> String:
 		return "No timed subtitles found. Choose a UTF-8 SRT file."
 	return "No readable text found. Choose a DRM-free EPUB with XHTML chapters."
 
+## Adjusts UI scaling for the current window and mobile screen size.
 func _scale_ui() -> void:
 	var window := get_window()
 	var factor := minf(window.size.x / MIN_UI_SIZE.x, window.size.y / MIN_UI_SIZE.y)
@@ -102,18 +108,21 @@ func _scale_ui() -> void:
 		target = minf(window.size.x, window.size.y) / MOBILE_SHORT_EDGE
 	window.content_scale_factor = clampf(factor, 0.5, maxf(target, 1.0))
 
+## Receives uploaded book bytes from the browser picker.
 static func _web_selected(args: Array) -> void:
 	if args[1] == null:
 		Helpers._message("Could not read this file.")
 		return
 	_import_bytes(JavaScriptBridge.js_buffer_to_packed_byte_array(args[1]), args[0])
 
+## Reads a desktop file into the common byte-based import pipeline.
 static func _import_path(path: String, automatic := false) -> bool:
 	var file := FileAccess.open(path, FileAccess.READ)
 	if not file:
 		return _import_error(path.get_file(), "Could not open this file.", automatic)
 	return _import_bytes(file.get_buffer(file.get_length()), path.get_file(), automatic, path)
 
+## Reports an import failure interactively or logs an automatic-import skip.
 static func _import_error(filename: String, reason: String, automatic: bool) -> bool:
 	if automatic:
 		push_warning("Skipped %s: %s" % [filename, reason])
@@ -121,6 +130,7 @@ static func _import_error(filename: String, reason: String, automatic: bool) -> 
 		Helpers._message(reason)
 	return false
 
+## Hashes uploaded bytes and stores or reuses the corresponding library book.
 static func _import_bytes(data: PackedByteArray, filename: String, automatic := false, source := "") -> bool:
 	var ext := filename.get_extension().to_lower()
 	if ext not in Constants.BOOK_TYPES or data.is_empty():
@@ -134,10 +144,16 @@ static func _import_bytes(data: PackedByteArray, filename: String, automatic := 
 		return _existing_import(id, ext, filename, automatic, source)
 	return _store_import(data, id, ext, filename, automatic, source)
 
+## Reuses valid metadata or repairs an orphaned import through registration.
 static func _existing_import(id: String, ext: String, filename: String, automatic: bool,
 		source: String) -> bool:
 	var info := ConfigFile.new()
-	if ext == "srt" and not source.is_empty() and info.load("user://" + id + ".cfg") == OK:
+	var path := "user://" + id + ".cfg"
+	# ConfigFile accepts some malformed files as empty configurations, so a
+	# missing title means the metadata is unusable rather than merely old.
+	if info.load(path) != OK or str(info.get_value("book", "title", "")).is_empty():
+		return _register_import("user://" + id + "." + ext, id, ext, filename, automatic, source)
+	if ext == "srt" and not source.is_empty():
 		Library.subtitle_sources[id] = source
 		info.set_value("book", "source", source)
 		if info.save("user://" + id + ".cfg") != OK:
@@ -146,6 +162,7 @@ static func _existing_import(id: String, ext: String, filename: String, automati
 		reader.open_book(id)
 	return true
 
+## Writes a new library book and delegates validation and metadata registration.
 static func _store_import(data: PackedByteArray, id: String, ext: String, filename: String,
 		automatic: bool, source: String) -> bool:
 	var path := "user://" + id + "." + ext
@@ -154,6 +171,11 @@ static func _store_import(data: PackedByteArray, id: String, ext: String, filena
 		return _import_error(filename, "No space to store this book.", automatic)
 	file.store_buffer(data)
 	file.close()
+	return _register_import(path, id, ext, filename, automatic, source)
+
+## Validates, deduplicates, and saves metadata for a new or repaired import.
+static func _register_import(path: String, id: String, ext: String, filename: String,
+		automatic: bool, source: String) -> bool:
 	var error := _verify_book(path, id, ext)
 	if not error.is_empty():
 		DirAccess.remove_absolute(path)
@@ -170,11 +192,13 @@ static func _store_import(data: PackedByteArray, id: String, ext: String, filena
 		library._library()
 	return true
 
+## Uses parsed EPUB metadata when available and otherwise the source filename.
 static func _import_title(ext: String, filename: String) -> String:
 	if ext == "epub" and EPUB.title:
 		return EPUB.title
 	return filename.get_basename()
 
+## Writes book metadata and remembers the external subtitle source when present.
 static func _save_details(id: String, path: String, meta: Dictionary) -> bool:
 	var info := ConfigFile.new()
 	for key in meta:

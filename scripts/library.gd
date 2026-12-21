@@ -19,6 +19,7 @@ var config_target := ""
 var merge_config := false
 var web_config_callback: JavaScriptObject
 
+## Creates reusable config, deletion, and web-picker state for the library.
 func _init() -> void:
 	config_picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	config_picker.access = FileDialog.ACCESS_FILESYSTEM
@@ -27,6 +28,7 @@ func _init() -> void:
 	config_picker.file_selected.connect(_config_selected)
 	Main.instance.add_child(config_picker)
 
+## Connects book pickers and prepares the initial books-folder location.
 func setup_import(on_file: Callable, on_web_file: Callable) -> void:
 	Main.instance.add_child(confirm)
 	confirm.confirmed.connect(_remove_book)
@@ -41,11 +43,13 @@ func setup_import(on_file: Callable, on_web_file: Callable) -> void:
 	else:
 		web_callback = JavaScriptBridge.create_callback(on_web_file)
 
+## Points the import picker at the configured books folder when it exists.
 func update_book_folder() -> void:
 	var folder := ProjectSettings.globalize_path(settings.directories.books)
 	if DirAccess.dir_exists_absolute(folder):
 		picker.current_dir = folder
 
+## Rebuilds the library or first-run home setup page.
 func _library() -> void:
 	Main.reader._clear()
 	globals.passages.clear()
@@ -69,6 +73,7 @@ func _library() -> void:
 	for key in books.order:
 		_add_book_row(grid, books.entries[key])
 
+## Adds one aligned title, config, toggle, and delete row to the library grid.
 func _add_book_row(grid: GridContainer, entry: Dictionary) -> void:
 	var id: String = entry.id
 	var ext: String = entry.ext
@@ -80,7 +85,7 @@ func _add_book_row(grid: GridContainer, entry: Dictionary) -> void:
 	open.clip_text = true
 	open.alignment = HORIZONTAL_ALIGNMENT_LEFT
 	open.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	var attached := FileAccess.file_exists(BookConfig.storage_path(id))
+	var attached := FileAccess.file_exists(BookConfig.Paths.storage_path(id))
 	var config := Helpers._button(grid, "Config" if attached else "Add config", _config_menu.bind(id, attached))
 	config.add_theme_font_size_override("font_size", Constants.SMALL_FONT_SIZE)
 	if attached:
@@ -96,6 +101,7 @@ func _add_book_row(grid: GridContainer, entry: Dictionary) -> void:
 		grid.add_child(spacer)
 	Helpers._button(grid, "Delete", _ask_delete.bind(id, title, ext, entry.signature))
 
+## Saves whether master and individual JSON are enabled for a book.
 static func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> void:
 	var path := "user://" + id + ".cfg"
 	var info := ConfigFile.new()
@@ -106,6 +112,7 @@ static func _toggle_config(enabled: bool, id: String, toggle: CheckButton) -> vo
 	toggle.set_pressed_no_signal(not enabled)
 	Helpers._message("Could not save the custom config preference.")
 
+## Offers replace, merge, or remove actions for an attached book config.
 func _config_menu(id: String, attached: bool) -> void:
 	config_target = id
 	merge_config = false
@@ -127,17 +134,19 @@ func _config_menu(id: String, attached: bool) -> void:
 	Main.instance.add_child(dialog)
 	dialog.popup_centered()
 
+## Handles the selected merge or remove action and refreshes the library.
 func _config_action(action: StringName, dialog: ConfirmationDialog) -> void:
 	dialog.hide()
 	if action == "merge":
 		merge_config = true
 		_pick_config()
 	elif action == "remove":
-		if DirAccess.remove_absolute(BookConfig.storage_path(config_target)) != OK:
+		if DirAccess.remove_absolute(BookConfig.Paths.storage_path(config_target)) != OK:
 			Helpers._message("Could not remove book config.")
 			return
 		_library()
 
+## Opens the native JSON picker or installs the browser upload callback.
 func _pick_config() -> void:
 	if not OS.has_feature("web"):
 		var folder := ProjectSettings.globalize_path(settings.directories.books)
@@ -160,20 +169,23 @@ func _pick_config() -> void:
 		})();
 	""")
 
+## Receives an uploaded JSON config with no local media folder.
 func _web_config(args: Array) -> void:
 	_attach_config(args[0], "")
 
+## Reads a selected JSON file and preserves its folder for relative media.
 func _config_selected(path: String) -> void:
 	_attach_config(FileAccess.get_file_as_string(path), path.get_base_dir())
 
+## Validates and stores a new or merged individual config layer.
 func _attach_config(text: String, folder: String) -> void:
 	var path := "user://" + config_target
-	var srt := FileAccess.file_exists(path + ".srt")
-	var parsed := SRT.read_book(path + ".srt") if srt else EPUB.new().read_book(path + ".epub")
+	var is_srt := FileAccess.file_exists(path + ".srt")
+	var parsed := SRT.read_book(path + ".srt") if is_srt else EPUB.new().read_book(path + ".epub")
 	if not parsed:
 		Helpers._message("Could not read this book.")
 		return
-	var storage := BookConfig.storage_path(config_target)
+	var storage := BookConfig.Paths.storage_path(config_target)
 	var info := ConfigFile.new()
 	if merge_config and info.load(storage) != OK:
 		Helpers._message("Could not load the existing book config.")
@@ -182,7 +194,7 @@ func _attach_config(text: String, folder: String) -> void:
 	info.set_value(section, "json", text)
 	info.set_value(section, "folder", folder)
 	var checker := BookConfig.new()
-	var error := checker.parse_layers(info, (SRT.passages if srt else EPUB.passages).size())
+	var error := checker.parse_layers(info, (SRT.passages if is_srt else EPUB.passages).size())
 	if not error.is_empty():
 		Helpers._message(error)
 		return
@@ -192,6 +204,7 @@ func _attach_config(text: String, folder: String) -> void:
 	_report_problems(checker)
 	_library()
 
+## Warns about skipped config items while keeping the valid saved portion.
 static func _report_problems(checker: BookConfig) -> void:
 	if checker.problems.is_empty():
 		return
@@ -200,6 +213,7 @@ static func _report_problems(checker: BookConfig) -> void:
 	Helpers._message("Config saved; skipped %d invalid item%s." % [
 		checker.problems.size(), "" if checker.problems.size() == 1 else "s"])
 
+## Opens the native or browser EPUB/SRT picker.
 func _pick() -> void:
 	if not OS.has_feature("web"):
 		picker.popup_centered_ratio(PICKER_RATIO)
@@ -221,9 +235,11 @@ func _pick() -> void:
 		INPUT.click();
 	""")
 
+## Finds the external M4B associated with an imported subtitle book.
 static func audio_for(id: String, info: ConfigFile) -> String:
 	return SRT.matching_audio(subtitle_sources.get(id, info.get_value("book", "source", "")))
 
+## Confirms deletion of imported copies and saves without touching source files.
 func _ask_delete(id: String, title: String, ext: String, signature: String) -> void:
 	delete_target = id
 	delete_ext = ext
@@ -232,6 +248,7 @@ func _ask_delete(id: String, title: String, ext: String, signature: String) -> v
 	confirm.ok_button_text = "Delete"
 	confirm.popup_centered()
 
+## Removes every imported copy sharing the selected book identity.
 func _remove_book() -> void:
 	for file in DirAccess.get_files_at("user://"):
 		if file.get_extension() != delete_ext:
@@ -245,12 +262,13 @@ func _remove_book() -> void:
 		_remove_files(id, delete_ext)
 	_library()
 
+## Deletes one imported book and its metadata, config, and cached source reference.
 static func _remove_files(id: String, ext: String) -> void:
 	var path := "user://" + id
 	if DirAccess.remove_absolute(path + "." + ext) != OK:
 		Helpers._message("Could not delete the book.")
 		return
 	subtitle_sources.erase(id)
-	for metadata in [path + ".cfg", BookConfig.storage_path(id)]:
+	for metadata in [path + ".cfg", BookConfig.Paths.storage_path(id)]:
 		if FileAccess.file_exists(metadata) and DirAccess.remove_absolute(metadata) != OK:
 			Helpers._message("Book removed, but could not delete " + metadata.get_file())

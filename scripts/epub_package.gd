@@ -7,9 +7,11 @@ var title := ""
 var _nav_path := ""
 var _ncx_path := ""
 
+## Stores the archive whose package and navigation documents will be read.
 func _init(archive: ZIPReader) -> void:
 	_zip = archive
 
+## Finds the OPF package path from META-INF/container.xml.
 func _package_path() -> String:
 	var xml := XMLParser.new()
 	if xml.open_buffer(_zip.read_file("META-INF/container.xml")) != OK:
@@ -19,9 +21,11 @@ func _package_path() -> String:
 			return xml.get_named_attribute_value_safe("full-path")
 	return ""
 
+## Returns an XML element name without its namespace prefix.
 static func _tag(xml: XMLParser) -> String:
 	return xml.get_node_name().get_slice(":", xml.get_node_name().count(":")).to_lower()
 
+## Reads OPF metadata and returns spine document paths in reading order.
 func _reading_order(package: String) -> PackedStringArray:
 	var xml := XMLParser.new()
 	var manifest := {}
@@ -43,6 +47,7 @@ func _reading_order(package: String) -> PackedStringArray:
 				in_title = false
 	return spine
 
+## Collects one OPF title, manifest item, or spine item reference.
 func _opf_element(xml: XMLParser, package: String, manifest: Dictionary,
 		spine: PackedStringArray) -> Variant:
 	match _tag(xml):
@@ -62,6 +67,7 @@ func _opf_element(xml: XMLParser, package: String, manifest: Dictionary,
 				spine.append(manifest[id])
 	return null
 
+## Parses the EPUB 3 navigation document or falls back to the EPUB 2 NCX.
 func _toc_entries() -> Dictionary:
 	var source := _ncx_path if _nav_path.is_empty() else _nav_path
 	if source.is_empty():
@@ -73,6 +79,7 @@ func _toc_entries() -> Dictionary:
 		return _ncx_entries(xml, source)
 	return _nav_entries(xml, source)
 
+## Reads NCX navigation labels and resolves their archive targets.
 static func _ncx_entries(xml: XMLParser, source: String) -> Dictionary:
 	var state := {"entries": {}, "source": source, "in_toc": false,
 		"in_label": false, "href": "", "label": ""}
@@ -81,6 +88,7 @@ static func _ncx_entries(xml: XMLParser, source: String) -> Dictionary:
 			break
 	return state.entries
 
+## Accumulates one NCX parser event and stops after the navigation map.
 static func _ncx_event(xml: XMLParser, state: Dictionary) -> bool:
 	var kind := xml.get_node_type()
 	if kind == XMLParser.NODE_ELEMENT:
@@ -99,6 +107,7 @@ static func _ncx_event(xml: XMLParser, state: Dictionary) -> bool:
 		state.href = ""
 	return false
 
+## Handles an opening NCX navigation element.
 static func _ncx_element(xml: XMLParser, state: Dictionary) -> void:
 	var tag := _tag(xml)
 	if tag == "navmap":
@@ -109,6 +118,7 @@ static func _ncx_element(xml: XMLParser, state: Dictionary) -> void:
 	elif state.in_toc and tag == "content":
 		state.href = xml.get_named_attribute_value_safe("src")
 
+## Reads EPUB 3 navigation links and resolves their archive targets.
 static func _nav_entries(xml: XMLParser, source: String) -> Dictionary:
 	var state := {"entries": {}, "source": source,
 		"in_toc": false, "href": "", "label": ""}
@@ -117,6 +127,7 @@ static func _nav_entries(xml: XMLParser, source: String) -> Dictionary:
 			break
 	return state.entries
 
+## Accumulates one navigation parser event and stops after the TOC section.
 static func _nav_event(xml: XMLParser, state: Dictionary) -> bool:
 	var kind := xml.get_node_type()
 	if kind == XMLParser.NODE_ELEMENT:
@@ -132,6 +143,7 @@ static func _nav_event(xml: XMLParser, state: Dictionary) -> bool:
 			state.href = ""
 	return false
 
+## Handles an opening EPUB 3 navigation element.
 static func _nav_element(xml: XMLParser, state: Dictionary) -> void:
 	if _tag(xml) == "nav":
 		state.in_toc = "toc" in xml.get_named_attribute_value_safe("epub:type").split(" ")
@@ -139,6 +151,7 @@ static func _nav_element(xml: XMLParser, state: Dictionary) -> void:
 		state.href = xml.get_named_attribute_value_safe("href")
 		state.label = ""
 
+## Adds one navigation target, keyed by archive path and optional fragment.
 static func _toc_link(entries: Dictionary, source: String, href: String, label: String) -> void:
 	var file := href.get_slice("#", 0).uri_decode()
 	var path := source if file.is_empty() else source.get_base_dir().path_join(file).simplify_path()

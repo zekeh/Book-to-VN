@@ -25,6 +25,7 @@ var heading: Label
 var title: Label
 var reset: Button
 
+## Builds the settings surface, categories, reset confirmation, and initial tab.
 func build(owner_settings: Settings, return_to: Callable) -> void:
 	options = owner_settings
 	if OS.has_feature("pc"):
@@ -42,6 +43,7 @@ func build(owner_settings: Settings, return_to: Callable) -> void:
 	_layout()
 	_select(0)
 
+## Creates settings title, restore-defaults confirmation, and return button.
 func _build_header(stack: VBoxContainer, return_to: Callable) -> void:
 	var header := Helpers._row(stack)
 	heading = Helpers._label(header, "Settings", Constants.TITLE_FONT_SIZE)
@@ -59,6 +61,7 @@ func _build_header(stack: VBoxContainer, return_to: Callable) -> void:
 	var back := Helpers._button(header, "Return", return_to)
 	back.add_theme_font_size_override("font_size", Constants.BUTTON_FONT_SIZE)
 
+## Creates sidebar and compact category pickers with their content area.
 func _build_tabs(stack: VBoxContainer) -> void:
 	compact_menu = Helpers._picker(stack)
 	compact_menu.item_selected.connect(_select)
@@ -79,6 +82,7 @@ func _build_tabs(stack: VBoxContainer) -> void:
 		tab.add_theme_stylebox_override("disabled", active)
 		tab.add_theme_color_override("font_disabled_color", INK)
 
+## Switches between sidebar and compact presentation based on available size.
 func _layout() -> void:
 	var small := size.x < WIDE_LAYOUT.x or size.y < WIDE_LAYOUT.y
 	sidebar.visible = not small
@@ -89,6 +93,7 @@ func _layout() -> void:
 	heading.add_theme_font_size_override("font_size",
 		Constants.SECTION_FONT_SIZE if small else Constants.TITLE_FONT_SIZE)
 
+## Rebuilds one settings category and marks its tab active.
 func _select(index: int) -> void:
 	for tab in sidebar.get_children():
 		tab.disabled = tab.get_index() == index

@@ -32,11 +32,13 @@ var armed := false
 var capacity := 0
 var playback: AudioStreamGeneratorPlayback
 
+## Connects decoded-window completion and failure signals.
 func _ready() -> void:
 	super()
 	decoder.decoded.connect(_apply_decode)
 	decoder.failed.connect(_decode_failed)
 
+## Stops playback while retaining cached PCM and queued decoding for quick resume.
 func cancel() -> void:
 	super()
 	want_active = false
@@ -53,6 +55,7 @@ func cancel() -> void:
 	# without paying the ffmpeg cost again.
 	set_process(decoder.busy())
 
+## Changes the narration end and autoplay-advance timestamps without seeking.
 func update_range(end_ms: int, advance_ms: int) -> void:
 	end = end_ms
 	advance = advance_ms
@@ -62,10 +65,12 @@ func update_range(end_ms: int, advance_ms: int) -> void:
 		armed = stream_pos < end
 	set_process(true)
 
+## Reports a required decode failure only while narration is active.
 func _decode_failed() -> void:
 	if want_active:
 		decode_failed.emit()
 
+## Starts or resumes M4B playback for a subtitle time range.
 func narrate(path: String, start_ms: int, end_ms: int, advance_ms: int) -> void:
 	if not decoder.set_source(path):
 		decode_failed.emit()
@@ -80,12 +85,14 @@ func narrate(path: String, start_ms: int, end_ms: int, advance_ms: int) -> void:
 	armed = true
 	_ensure_window(start_ms)
 
+## Estimates the audible recording position after subtracting buffered frames.
 func playback_ms() -> int:
 	if clip_mode or end == 0 or playback == null:
 		return -1
 	var queued := capacity - playback.get_frames_available()
 	return int(stream_pos - queued / SAMPLES_PER_MS)
 
+## Polls decoding, feeds the audio ring buffer, checks completion, and prefetches.
 func _process(_delta: float) -> void:
 	decoder.poll()
 	_feed()
@@ -95,19 +102,21 @@ func _process(_delta: float) -> void:
 			and (playback == null or playback.get_frames_available() == capacity):
 		set_process(false)
 
+## Loads or requests the PCM window containing the requested start time.
 func _ensure_window(start_ms: int) -> void:
-	var ws := Decoder.window_start(start_ms)
-	var file := decoder.pcm_file(ws)
+	var window_start_ms := Decoder.window_start(start_ms)
+	var file := decoder.pcm_file(window_start_ms)
 	if pcm_path == file and not pcm_data.is_empty():
 		_seek_to(start_ms)
 		return
 	if FileAccess.file_exists(file):
-		_load_pcm(file, ws)
+		_load_pcm(file, window_start_ms)
 		if pcm_path == file:
 			_seek_to(start_ms)
 			return
-	decoder.request(ws, file, true)
+	decoder.request(window_start_ms, file, true)
 
+## Applies a finished required or continuation window if it still matches playback.
 func _apply_decode(job: Dictionary, result: String) -> void:
 	var wanted: bool = job.get("needed", false) and want_active \
 		and job.file == decoder.pcm_file(Decoder.window_start(want_start))
@@ -124,7 +133,8 @@ func _apply_decode(job: Dictionary, result: String) -> void:
 			pcm_pos = int((stream_pos - pcm_file_start) * BYTES_PER_MS)
 			armed = true
 
-func _load_pcm(file: String, ws: int) -> bool:
+## Loads and bounds one decoded PCM window and records its time coverage.
+func _load_pcm(file: String, window_start_ms: int) -> bool:
 	var data := FileAccess.get_file_as_bytes(file)
 	if data.is_empty():
 		return false
@@ -133,11 +143,12 @@ func _load_pcm(file: String, ws: int) -> bool:
 		data.resize(WINDOW_MS * BYTES_PER_MS)
 	pcm_data = data
 	pcm_path = file
-	pcm_file_start = ws
-	pcm_file_end = ws + int(data.size() / BYTES_PER_MS)
+	pcm_file_start = window_start_ms
+	pcm_file_end = window_start_ms + int(data.size() / BYTES_PER_MS)
 	prefetch_requested = false
 	return true
 
+## Creates the generator stream and starts playback at a recording timestamp.
 func _seek_to(start_ms: int) -> void:
 	if pcm_data.is_empty():
 		return
@@ -164,6 +175,7 @@ func _seek_to(start_ms: int) -> void:
 	capacity = playback.get_frames_available()
 	_feed()
 
+## Pushes PCM only while the active window and requested range remain current.
 func _feed() -> void:
 	if not _can_feed():
 		return
@@ -181,9 +193,11 @@ func _feed() -> void:
 		return
 	_push_frames(space)
 
+## Reports whether playback has moved beyond the loaded PCM window.
 func _window_stale() -> bool:
 	return stream_pos < pcm_file_start or stream_pos >= pcm_file_end or pcm_pos >= pcm_data.size()
 
+## Converts a bounded chunk of signed 16-bit PCM into stereo generator frames.
 func _push_frames(space: int) -> void:
 	var frames := mini(space, mini(MAX_PUSH_FRAMES, (pcm_data.size() - pcm_pos) / 2))
 	var left := int(ceil((end - stream_pos) * SAMPLES_PER_MS))
@@ -197,40 +211,44 @@ func _push_frames(space: int) -> void:
 	pcm_pos += frames * 2
 	stream_pos = pcm_file_start + pcm_pos / float(BYTES_PER_MS)
 
+## Reports whether the generator and PCM window are ready for playback.
 func _can_feed() -> bool:
 	return armed and playback != null and not clip_mode and not pcm_data.is_empty()
 
+## Loads or requests the next window when playback reaches a boundary.
 func _continue_window() -> void:
-	var nws := Decoder.window_start(pcm_file_end)
-	if nws <= pcm_file_start:
+	var next_window_start := Decoder.window_start(pcm_file_end)
+	if next_window_start <= pcm_file_start:
 		armed = false
 		return
-	var file := decoder.pcm_file(nws)
+	var file := decoder.pcm_file(next_window_start)
 	if FileAccess.file_exists(file):
-		_load_pcm(file, nws)
+		_load_pcm(file, next_window_start)
 		if pcm_path != file:
 			armed = false
 			return
-		pcm_pos = int((stream_pos - nws) * BYTES_PER_MS)
+		pcm_pos = int((stream_pos - next_window_start) * BYTES_PER_MS)
 		if pcm_pos >= pcm_data.size():
 			armed = false
 		return
-	decoder.request(nws, file, true)
+	decoder.request(next_window_start, file, true)
 	continuing = true
 	armed = false
 
+## Requests the next window before the audible position reaches its boundary.
 func _maybe_prefetch() -> void:
 	if not armed or prefetch_requested or pcm_data.is_empty() or pcm_file_end <= pcm_file_start:
 		return
-	var nws := Decoder.window_start(pcm_file_end)
-	if nws <= pcm_file_start:
+	var next_window_start := Decoder.window_start(pcm_file_end)
+	if next_window_start <= pcm_file_start:
 		return
 	if stream_pos >= pcm_file_end - PREFETCH_AHEAD_MS:
 		prefetch_requested = true
-		var file := decoder.pcm_file(nws)
+		var file := decoder.pcm_file(next_window_start)
 		if not FileAccess.file_exists(file):
-			decoder.request(nws, file, false)
+			decoder.request(next_window_start, file, false)
 
+## Emits completion and autoplay-advance signals after audio drains.
 func _check_finished() -> void:
 	if clip_mode or playback == null:
 		return
@@ -243,6 +261,7 @@ func _check_finished() -> void:
 		advance_fired = true
 		passage_finished.emit()
 
+## Stops playback and gives the decoder a bounded shutdown opportunity.
 func _exit_tree() -> void:
 	cancel()
 	decoder.shutdown()

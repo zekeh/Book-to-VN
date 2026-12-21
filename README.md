@@ -340,6 +340,27 @@ Saved preferences in `user://settings.cfg` take priority. Choose Settings >
 Restore defaults to reload the INI files and apply their values without changing
 books or saves.
 
+## Tests
+
+Run the unit and integration suites with Godot 4.8 and Python 3:
+
+```bash
+python tests/run.py
+```
+
+Use `--godot /path/to/godot` (or set `GODOT`) when the engine is not found
+automatically. `--graphical` runs with rendering instead of headless mode.
+The launcher creates isolated temporary app data and test fixtures, so it does
+not modify your library, configs, preferences, or reading positions. FFmpeg is
+needed only for the animated-image checks; those checks are skipped without it.
+
+Test cases extend `tests/test_case.gd` and use `check()` for nonfatal
+expectations. Add new suites to `SUITES` in `tests/run_tests.gd`.
+Unit tests cover parsers and configuration; integration tests
+use the real import, library, and reader controllers. EPUB and SRT fixtures are
+generated during the run rather than relying on your `books/` folder. The
+`tests/` directory is excluded from exports.
+
 ## Export
 
 Install matching Godot export templates and use the Compatibility renderer.
@@ -348,7 +369,7 @@ Export the **Windows Desktop** preset into an empty folder and distribute
 the user's chosen home folder on first run; a bundled copy remains in the PCK
 as the template and fallback.
 
-The Windows preset excludes books, screenshots, fonts, music and editor plugins.
+The Windows preset excludes books, screenshots, fonts, music, tests and editor plugins.
 A new user starts with empty `books`, `fonts` and `music` home folders, plus the
 five sky images in `backgrounds`. The editor and EXE share the current Windows
 account's application data in `%APPDATA%\Godot\app_userdata\BookToVN`. This
@@ -374,7 +395,7 @@ displays the selected background.
 
 Use DRM-free ebooks. Parsing happens in
 memory on the main thread; large books may pause the app. 
-Embedded PNG, JPEG and GIF images in XHTML or SVG wrappers
+Embedded PNG, JPEG, WebP and GIF images in XHTML or SVG wrappers
 appear with the following passage. When several images precede a passage,
 the earlier ones get their own pages, as do images at the end of the book.
 EPUB styling is not rendered; ruby/furigana appears above horizontal text and beside vertical text.

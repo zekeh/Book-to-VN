@@ -25,6 +25,7 @@ static var _numbered := RegEx.create_from_string("(?i)^(?:(?:第[\\s　]*)?[0-9�
 	+ "|chapter\\s+[0-9ivxlcdm]+\\b)")
 static var _story_section := RegEx.create_from_string("(?i)^(?:序章|終章|interlude\\b|prologue\\b|epilogue\\b)")
 
+## Clears static parse results while leaving arrays held by the reader untouched.
 static func _reset_book() -> void:
 	# Replace rather than clear: the reader can still hold the last book's arrays.
 	title = ""
@@ -37,6 +38,7 @@ static func _reset_book() -> void:
 	image_pages = {}
 	ruby_pages = {}
 
+## Parses an EPUB archive into passages, chapter metadata, images, and furigana.
 func read_book(path: String) -> bool:
 	_reset_book()
 	if _zip.open(path) != OK:
@@ -52,6 +54,7 @@ func read_book(path: String) -> bool:
 	_zip.close()
 	return not passages.is_empty() and not chapter_starts.is_empty()
 
+## Reads spine documents in order and reconciles their positions with navigation titles.
 func _collect_titles(spine: PackedStringArray, toc: Dictionary) -> void:
 	var sections := {}
 	var named := {}
@@ -77,6 +80,7 @@ func _collect_titles(spine: PackedStringArray, toc: Dictionary) -> void:
 	for index in chapter_starts:
 		chapter_titles.append(titles[index])
 
+## Classifies one spine document and records contents, chapter, and back-matter boundaries.
 static func _process_chapter(start: int, targets: Dictionary, sections: Dictionary,
 		named: Dictionary) -> void:
 	_find_contents(start, targets)
@@ -95,6 +99,7 @@ static func _process_chapter(start: int, targets: Dictionary, sections: Dictiona
 		if targets.is_empty() and heading not in BACK_MATTER:
 			chapter_end = passages.size()
 
+## Adds visible navigation targets and reports whether any denotes a story chapter.
 static func _record_targets(targets: Dictionary, named: Dictionary) -> bool:
 	var story := false
 	for index in targets:
@@ -106,16 +111,19 @@ static func _record_targets(targets: Dictionary, named: Dictionary) -> bool:
 			story = true
 	return story
 
+## Maps navigation fragments in one spine file to absolute passage or image anchors.
 static func _anchor_targets(chapter: String, toc: Dictionary, start: int, targets: Dictionary) -> void:
 	for fragment in toc.get(chapter, {}):
 		var index: int = _anchors.get(fragment, start)
 		if index < passages.size() or (start == passages.size() and image_pages.has(start)):
 			targets[index] = toc[chapter][fragment]
 
+## Reports whether a passage lies inside a printed table of contents.
 static func _hidden(index: int) -> bool:
 	var pos := contents_starts.bsearch(index, false)
 	return pos > 0 and index < contents_ends[pos - 1]
 
+## Records skippable contents ranges without renumbering the original passages.
 static func _find_contents(start: int, targets: Dictionary) -> void:
 	# Keep the original passage IDs for saves and JSON; skip only the printed list.
 	var index := start
@@ -136,6 +144,7 @@ static func _find_contents(start: int, targets: Dictionary) -> void:
 			contents_ends.append(end)
 		index = end
 
+## Finds the first passage after a linked table-of-contents block.
 static func _contents_end(index: int, targets: Dictionary) -> int:
 	var end := index + 1
 	while end < passages.size() and not targets.has(end):
@@ -144,6 +153,7 @@ static func _contents_end(index: int, targets: Dictionary) -> int:
 		end += 1
 	return end
 
+## Tokenizes one XHTML spine document and feeds its body through the parser state.
 func _read_chapter(path: String) -> void:
 	_anchors.clear()
 	_links.clear()
@@ -165,11 +175,12 @@ func _read_chapter(path: String) -> void:
 			state.body = kind == XMLParser.NODE_ELEMENT
 		if not state.body:
 			continue
-		if _ruby_tag(tag, kind, path, xml, state):
+		if Text._ruby_tag(_zip, tag, kind, path, xml, state):
 			continue
 		_chapter_tag(tag, kind, path, xml, state)
 	_add_text(state.text)
 
+## Appends ordinary text or ruby events while respecting skipped XML elements.
 static func _chapter_text(xml: XMLParser, state: Dictionary) -> void:
 	if not state.body or not state.skip.is_empty():
 		return
@@ -179,43 +190,7 @@ static func _chapter_text(xml: XMLParser, state: Dictionary) -> void:
 	elif not data.strip_edges().is_empty():
 		state.ruby_events.append({"type": state.ruby_role, "text": data.strip_edges()})
 
-func _ruby_tag(tag: String, kind: int, path: String, xml: XMLParser,
-		state: Dictionary) -> bool:
-	if tag == "ruby":
-		_ruby_depth(kind, state)
-		return true
-	if state.ruby_depth == 0:
-		return false
-	if kind == XMLParser.NODE_ELEMENT:
-		_ruby_element(tag, path, xml, state)
-	elif tag in ["rb", "rt", "rp"]:
-		state.ruby_role = "base"
-	return true
-
-static func _ruby_depth(kind: int, state: Dictionary) -> void:
-	if kind == XMLParser.NODE_ELEMENT:
-		state.ruby_depth += 1
-		if state.ruby_depth == 1:
-			state.ruby_events.clear()
-			state.ruby_role = "base"
-	else:
-		state.ruby_depth = maxi(0, state.ruby_depth - 1)
-		if state.ruby_depth == 0:
-			state.text += Text._encode_ruby(state.ruby_events)
-
-func _ruby_element(tag: String, path: String, xml: XMLParser, state: Dictionary) -> void:
-	if tag == "rt":
-		state.ruby_role = "reading"
-	elif tag == "rp":
-		state.ruby_role = "ignore"
-	elif tag == "rb":
-		state.ruby_role = "base"
-	elif tag in ["img", "image"]:
-		var gsrc := Text._img_src(xml, tag)
-		var gpath := path.get_base_dir().path_join(gsrc).simplify_path()
-		state.ruby_events.append({"type": "base", "text": Text._gaiji_char(_zip,
-			gpath, gsrc, xml.get_named_attribute_value_safe("alt"))})
-
+## Dispatches XHTML start and end tags to body, image, anchor, and block handlers.
 func _chapter_tag(tag: String, kind: int, path: String, xml: XMLParser,
 		state: Dictionary) -> void:
 	if kind == XMLParser.NODE_ELEMENT:
@@ -223,6 +198,7 @@ func _chapter_tag(tag: String, kind: int, path: String, xml: XMLParser,
 	elif kind == XMLParser.NODE_ELEMENT_END:
 		_chapter_element_end(tag, state)
 
+## Detects the start and nesting depth of an in-book navigation section.
 static func _toc_enter(xml: XMLParser, state: Dictionary) -> void:
 	if state.toc_depth > 0:
 		state.toc_depth += 1
@@ -232,6 +208,7 @@ static func _toc_enter(xml: XMLParser, state: Dictionary) -> void:
 		state.toc_start = passages.size()
 		state.toc_depth = 1
 
+## Processes an opening XHTML tag, including images, skipped elements, and text blocks.
 func _chapter_element(tag: String, path: String, xml: XMLParser, state: Dictionary) -> void:
 	if not xml.is_empty():
 		_toc_enter(xml, state)
@@ -246,6 +223,7 @@ func _chapter_element(tag: String, path: String, xml: XMLParser, state: Dictiona
 		_add_text(state.text)
 		state.text = ""
 
+## Records element IDs and hyperlink positions for navigation and contents detection.
 static func _anchor(tag: String, xml: XMLParser, state: Dictionary) -> void:
 	var id := xml.get_named_attribute_value_safe("id")
 	if not id.is_empty():
@@ -253,6 +231,7 @@ static func _anchor(tag: String, xml: XMLParser, state: Dictionary) -> void:
 	if tag == "a" and xml.has_attribute("href"):
 		_links[passages.size()] = true
 
+## Closes skipped elements and flushes completed text blocks.
 static func _chapter_element_end(tag: String, state: Dictionary) -> void:
 	if not state.skip.is_empty():
 		if tag == state.skip:
@@ -265,6 +244,7 @@ static func _chapter_element_end(tag: String, state: Dictionary) -> void:
 		if state.toc_depth == 0 and passages.size() > state.toc_start:
 			_toc_blocks[state.toc_start] = passages.size()
 
+## Stores a standalone illustration or converts an inline image to its gaiji character.
 func _chapter_image(tag: String, path: String, xml: XMLParser, state: Dictionary) -> void:
 	var src := Text._img_src(xml, tag)
 	var image_path := path.get_base_dir().path_join(src).simplify_path()
@@ -273,13 +253,14 @@ func _chapter_image(tag: String, path: String, xml: XMLParser, state: Dictionary
 		# the passage instead of splitting it into an illustration page.
 		state.text += Text._gaiji_char(_zip, image_path, src,
 			xml.get_named_attribute_value_safe("alt"))
-	elif src.get_extension().to_lower() in ["png", "jpg", "jpeg", "gif"] and _zip.file_exists(image_path):
+	elif src.get_extension().to_lower() in ["png", "jpg", "jpeg", "webp", "gif"] and _zip.file_exists(image_path):
 		# Anchor to the following passage without renumbering existing saves.
 		var index := passages.size()
 		if not image_pages.has(index):
 			image_pages[index] = []
 		image_pages[index].append(image_path)
 
+## Normalizes a text block, splits it into passages, and attaches visible ruby spans.
 static func _add_text(raw: String) -> void:
 	var normalized := Text._space.sub(raw.replace("&nbsp;", " "), " ", true).strip_edges()
 	var parsed := Text._extract_ruby(normalized)

@@ -2,6 +2,7 @@ extends Constants
 
 const Assets = preload("assets.gd")
 
+## Defines built-in fallback values and expected preference types.
 static func _default_values() -> Dictionary:
 	# Built-in fallback values also define the expected types for both config files.
 	return {
@@ -19,6 +20,7 @@ static func _default_values() -> Dictionary:
 		"show_furigana": true,
 	}
 
+## Returns defaults.ini locations in increasing precedence order.
 static func _default_files(home: String) -> Array:
 	var paths := ["res://defaults.ini"]
 	if OS.has_feature("pc") and not OS.has_feature("editor"):
@@ -27,6 +29,7 @@ static func _default_files(home: String) -> Array:
 		paths.append(home.path_join("defaults.ini"))
 	return paths
 
+## Loads default files, folder choices, and discovered assets with fallbacks.
 static func load_defaults(options: Settings) -> void:
 	options.defaults = _default_values()
 	options.directories = DEFAULT_DIRS.duplicate()
@@ -53,6 +56,7 @@ static func load_defaults(options: Settings) -> void:
 	for config in configs:
 		merge(options, options.defaults, config)
 
+## Restores bundled skies only when the default home background folder is empty.
 static func _seed_home_backgrounds(options: Settings) -> void:
 	var folder := options.home_dir.path_join("backgrounds")
 	if options.home_dir.is_empty() or options.directories.backgrounds != folder:
@@ -60,6 +64,7 @@ static func _seed_home_backgrounds(options: Settings) -> void:
 	if DirAccess.get_files_at(folder).is_empty():
 		Assets.seed_backgrounds(folder)
 
+## Reloads folder defaults and refreshes imports, backgrounds, music, and fonts.
 static func refresh_folders(options: Settings) -> void:
 	var previous := options.directories
 	load_defaults(options)
@@ -84,6 +89,7 @@ static func refresh_folders(options: Settings) -> void:
 		Main.instance.theme.default_font = options.default_font
 		options._select_font(options.font_path if options.font_path in options.fonts else options.defaults.font)
 
+## Merges valid matching values from one defaults or preferences file.
 static func merge(options: Settings, values: Dictionary, config: ConfigFile) -> void:
 	for key in values:
 		var section := "display" if key == "window_size" else "reader"
@@ -98,6 +104,7 @@ static func merge(options: Settings, values: Dictionary, config: ConfigFile) -> 
 		if value != null:
 			values[key] = value
 
+## Validates and clamps one preference value.
 static func _clean_value(options: Settings, key: String, value: Variant) -> Variant:
 	match key:
 		"passage_spacing":
@@ -125,6 +132,7 @@ static func _clean_value(options: Settings, key: String, value: Variant) -> Vari
 			return clampi(value, MIN_SIZE, MAX_SIZE)
 	return value
 
+## Resolves configured or system font names to a discovered font path.
 static func _clean_font(options: Settings, value: Variant) -> Variant:
 	if value == "":
 		return value
@@ -139,6 +147,7 @@ static func _clean_font(options: Settings, value: Variant) -> Variant:
 		return null
 	return value
 
+## Loads tap and keyboard controls, rejecting invalid or duplicate assignments.
 static func load_controls(options: Settings) -> void:
 	var mode: Variant = options.preferences.get_value("controls", "tap_mode", 0)
 	if mode is int and mode >= 0 and mode < Settings.TAP_MODES.size():
@@ -153,17 +162,20 @@ static func load_controls(options: Settings) -> void:
 		used[code] = true
 	options.shortcuts = keys
 
+## Persists controls, window size, and current reader preferences.
 static func save(options: Settings) -> void:
 	options.preferences.set_value("controls", "tap_mode", options.tap_mode)
 	for action in options.shortcuts:
 		options.preferences.set_value("controls", action, options.shortcuts[action])
 	if Settings._can_resize_window():
 		options.preferences.set_value("display", "window_size", options.window_size)
-	for key in _reader_values(options):
-		options.preferences.set_value("reader", key, _reader_values(options)[key])
+	var values := _reader_values(options)
+	for key in values:
+		options.preferences.set_value("reader", key, values[key])
 	if options.preferences.save(CONFIG_PATH) != OK:
 		Helpers._message("Could not save reader settings.")
 
+## Collects live reader settings into the saved preference schema.
 static func _reader_values(options: Settings) -> Dictionary:
 	return {
 		"font": options.font_path,

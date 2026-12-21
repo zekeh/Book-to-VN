@@ -83,9 +83,11 @@ var _active := 0
 var _pending := {}
 var _paused := false
 
+## Disables polling until the PowerShell speech bridge is started.
 func _ready() -> void:
 	set_process(false)
 
+## Starts one persistent SAPI PowerShell process when available on Windows.
 func start() -> void:
 	if not OS.has_feature("windows") or not _process_info.is_empty():
 		return
@@ -95,12 +97,15 @@ func start() -> void:
 	_process_info = OS.execute_with_pipe(exe, ["-NoProfile", "-NonInteractive", "-Command", BRIDGE])
 	set_process(not _process_info.is_empty())
 
+## Queues a SAPI utterance with its generation ID and volume.
 func speak(text: String, voice: String, volume: int, id: int) -> void:
 	_request({"action": "speak", "voice": voice, "text": text, "volume": volume}, id)
 
+## Requests Japanese phonetic readings for text pieces.
 func request_reading(pieces: PackedStringArray, id: int) -> void:
 	_request({"action": "reading", "text": Array(pieces)}, id)
 
+## Starts the bridge and queues work until its voice inventory is ready.
 func _request(command: Dictionary, id: int) -> void:
 	start()
 	_active = id
@@ -110,11 +115,13 @@ func _request(command: Dictionary, id: int) -> void:
 	else:
 		_send(command)
 
+## Pauses or resumes the active utterance after pending startup work.
 func pause_voice(paused: bool) -> void:
 	_paused = paused
 	if _active and _pending.is_empty():
 		_send({"action": "pause" if paused else "resume"})
 
+## Stops speech and clears pending work, pause state, and the active generation.
 func stop() -> void:
 	if _active and _pending.is_empty():
 		_active = 0
@@ -124,6 +131,7 @@ func stop() -> void:
 	_active = 0
 	_paused = false
 
+## Writes one JSON command to the bridge or reports a broken pipe.
 func _send(command: Dictionary) -> void:
 	command.id = _active
 	if _process_info.is_empty() or not _process_info.stdio.store_line(JSON.stringify(command)):
@@ -131,6 +139,7 @@ func _send(command: Dictionary) -> void:
 	else:
 		set_process(true)
 
+## Clears speech state and emits failure for the active generation.
 func _failed() -> void:
 	var id := _active
 	_active = 0
@@ -139,6 +148,7 @@ func _failed() -> void:
 	if id:
 		failed.emit(id)
 
+## Drains bridge output line by line and detects process termination.
 func _process(_delta: float) -> void:
 	if not OS.is_process_running(_process_info.pid):
 		set_process(false)
@@ -161,6 +171,7 @@ func _process(_delta: float) -> void:
 		newline = _buffer.find(LINE_FEED)
 	set_process(not _ready_for_speech or _active != 0)
 
+## Handles voice inventory, reading replies, completion IDs, and failure IDs.
 func _handle_line(line: String) -> void:
 	if not _ready_for_speech:
 		_read_voices(line)
@@ -175,6 +186,7 @@ func _handle_line(line: String) -> void:
 	elif _active and line.to_int() == -_active:
 		_failed()
 
+## Parses the initial voice list and releases any queued speech request.
 func _read_voices(line: String) -> void:
 	var result: Variant = JSON.parse_string(line)
 	if not result is Array:
@@ -189,6 +201,7 @@ func _read_voices(line: String) -> void:
 	if _paused:
 		pause_voice(true)
 
+## Kills the bridge so no SAPI speech can outlive the application.
 func _exit_tree() -> void:
 	# Kill the bridge outright so a long SAPI utterance cannot linger.
 	if not _process_info.is_empty() and _process_info.has("pid"):

@@ -5,6 +5,7 @@ const FONT_BUTTON_WIDTH := 52
 
 static var _font_names: Dictionary[String, String] = {}
 
+## Returns a cached human-readable font family and style name.
 static func _font_name(path: String) -> String:
 	if _font_names.has(path):
 		return _font_names[path]
@@ -19,6 +20,7 @@ static func _font_name(path: String) -> String:
 	_font_names[path] = label
 	return label
 
+## Builds font, size, color, textbox, and live preview controls.
 static func build(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "Reader font")
 	var picker := Helpers._picker(list)
@@ -37,6 +39,7 @@ static func build(options: Settings, list: VBoxContainer) -> void:
 	var preview := _preview(options, list)
 	_wire_font(options, picker, paths, row, size_label, swatch, colors, preview)
 
+## Sorts configured-folder fonts before system fonts and orders them by display name.
 static func _font_paths(options: Settings) -> Array:
 	var paths := Array(options.fonts)
 	var folder := String(options.directories.fonts).trim_suffix("/")
@@ -49,12 +52,14 @@ static func _font_paths(options: Settings) -> Array:
 	)
 	return paths
 
+## Populates the font picker with the engine default and discovered fonts.
 static func _fill_fonts(picker: OptionButton, paths: Array) -> void:
 	picker.add_item("%s (engine default)" % ThemeDB.fallback_font.get_font_name())
 	for path in paths:
 		picker.add_item(_font_name(path))
 		picker.get_popup().set_item_tooltip(picker.item_count - 1, path.get_file())
 
+## Creates a compact opaque color picker.
 static func _swatch(parent: Control, color: Color) -> ColorPickerButton:
 	var swatch := ColorPickerButton.new()
 	swatch.edit_alpha = false
@@ -63,6 +68,7 @@ static func _swatch(parent: Control, color: Color) -> ColorPickerButton:
 	parent.add_child(swatch)
 	return swatch
 
+## Builds textbox color and reset controls.
 static func _textbox_row(options: Settings, list: VBoxContainer) -> void:
 	var textbox_row := Helpers._row(list)
 	Helpers._label(textbox_row, "Textbox color")
@@ -79,6 +85,7 @@ static func _textbox_row(options: Settings, list: VBoxContainer) -> void:
 		options._save_preferences()
 	)
 
+## Creates a live sample using the current textbox and reader font settings.
 static func _preview(options: Settings, list: VBoxContainer) -> Label:
 	Helpers._label(list, "Preview")
 	var panel := PanelContainer.new()
@@ -88,6 +95,7 @@ static func _preview(options: Settings, list: VBoxContainer) -> Label:
 	options.apply_font(preview)
 	return preview
 
+## Connects font selection, size, color, and reset controls to the live preview.
 static func _wire_font(options: Settings, picker: OptionButton,
 		paths: Array, row: HBoxContainer, size_label: Label, swatch: ColorPickerButton,
 		colors: HBoxContainer, preview: Label) -> void:

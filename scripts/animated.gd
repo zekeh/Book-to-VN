@@ -9,6 +9,7 @@ var durations := PackedInt32Array()
 
 static var _cache := {}
 
+## Loads and caches an animated GIF from a resource or filesystem path.
 static func load(path: String) -> Animated:
 	if path.is_empty() or path.get_extension().to_lower() != "gif":
 		return null
@@ -18,14 +19,15 @@ static func load(path: String) -> Animated:
 	_cache[path] = anim
 	return anim
 
-# Decode GIF bytes that only exist inside an archive (e.g. EPUB images).
-static func from_data(data: PackedByteArray, key: String) -> Animated:
+## Decodes GIF bytes from an archive and caches them by content hash.
+static func from_data(data: PackedByteArray) -> Animated:
 	if data.is_empty():
 		return null
-	var cache_key := "res://epub/" + key
+	var digest := data.hex_encode().md5_text()
+	var cache_key := "epub_" + digest
 	if _cache.has(cache_key):
 		return _cache[cache_key]
-	var dir := "user://gif_cache/epub_" + data.hex_encode().md5_text()
+	var dir := "user://gif_cache/epub_" + digest
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path("user://gif_cache"))
 	var file := dir + ".gif"
 	if not FileAccess.file_exists(file):
@@ -39,6 +41,7 @@ static func from_data(data: PackedByteArray, key: String) -> Animated:
 	_cache[cache_key] = anim
 	return anim
 
+## Decodes a GIF once and loads its cached frames and durations into memory.
 static func _gif(path: String) -> Animated:
 	if not OS.has_feature("pc"):
 		return null
@@ -58,6 +61,7 @@ static func _gif(path: String) -> Animated:
 		anim.durations.append(decoded.durations[i] if i < decoded.durations.size() else DEFAULT_FRAME_MS)
 	return anim
 
+## Returns valid cached frame metadata or decodes a changed source GIF.
 static func _gif_frames(source: String, dir: String) -> Dictionary:
 	var size := 0
 	var handle := FileAccess.open(source, FileAccess.READ)
@@ -71,6 +75,7 @@ static func _gif_frames(source: String, dir: String) -> Dictionary:
 		cached = _gif_decode(source, dir, meta, signature)
 	return cached
 
+## Reads cached frame count and durations when the source signature matches.
 static func _gif_meta(meta: String, signature: String) -> Dictionary:
 	if not FileAccess.file_exists(meta):
 		return {}
@@ -85,6 +90,7 @@ static func _gif_meta(meta: String, signature: String) -> Dictionary:
 		return {}
 	return {"count": count, "durations": delays}
 
+## Extracts PNG frames with FFmpeg and records usable frame timings.
 static func _gif_decode(source: String, dir: String, meta: String, signature: String) -> Dictionary:
 	var absolute := ProjectSettings.globalize_path(dir)
 	DirAccess.make_dir_recursive_absolute(absolute)
@@ -109,6 +115,7 @@ static func _gif_decode(source: String, dir: String, meta: String, signature: St
 	_gif_save_meta(meta, signature, count, delays)
 	return {"count": count, "durations": delays}
 
+## Stores the source signature and decoded timing metadata.
 static func _gif_save_meta(meta: String, signature: String, count: int,
 		delays: PackedInt32Array) -> void:
 	var info := ConfigFile.new()
@@ -120,6 +127,7 @@ static func _gif_save_meta(meta: String, signature: String, count: int,
 	info.set_value("src", "durations", ",".join(joined))
 	info.save(meta)
 
+## Reads packet durations from FFprobe for animated playback timing.
 static func _gif_durations(source: String) -> PackedInt32Array:
 	var delays := PackedInt32Array()
 	var probe_output: Array = []

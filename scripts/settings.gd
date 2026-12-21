@@ -66,6 +66,7 @@ var preferences := ConfigFile.new()
 var directories := DEFAULT_DIRS.duplicate()
 var home_dir := ""
 
+## Loads preferences, discovers assets, initializes speech/music, and applies the initial theme.
 func _ready() -> void:
 	add_child(windows_speech)
 	# Keep playback independent of the page controls rebuilt on navigation.
@@ -82,12 +83,14 @@ func _ready() -> void:
 	if preferences.has_section_key("display", "window_size") or window_size != DEFAULT_WINDOW:
 		_apply_window_size()
 
+## Applies display, reading, and volume values after preferences are loaded.
 func _apply_preferences(values: Dictionary) -> void:
 	_apply_display(values)
 	_apply_reading(values)
 	_set_music_volume(values.music_volume)
 	_play_music(values.music_track)
 
+## Applies background, font, color, textbox, and window preferences.
 func _apply_display(values: Dictionary) -> void:
 	background = values.background
 	background_color = values.background_color
@@ -102,6 +105,7 @@ func _apply_display(values: Dictionary) -> void:
 	_set_font_color(values.color)
 	_set_textbox_color(values.textbox_color)
 
+## Copies validated reading, narration, and furigana preferences into live settings.
 func _apply_reading(values: Dictionary) -> void:
 	auto_copy = values.auto_copy
 	autoplay = values.autoplay
@@ -122,10 +126,12 @@ func _apply_reading(values: Dictionary) -> void:
 	tts_furigana = values.tts_furigana
 	show_furigana = values.show_furigana
 
+## Sets the global music level from a zero-to-100 percentage.
 func _set_music_volume(percent: int) -> void:
 	music_volume = percent
 	music.volume_linear = percent / float(Constants.VOLUME_MAX)
 
+## Starts a new global track or stops the current one without restarting unchanged music.
 func _play_music(track: String) -> void:
 	if track == music_track:
 		return
@@ -139,6 +145,7 @@ func _play_music(track: String) -> void:
 		music_track = track
 		music.play()
 
+## Resets controls and reader preferences while preserving books, saves, and home setup.
 func _restore_defaults() -> void:
 	reset_controls()
 	if preferences.has_section("directories"):
@@ -148,22 +155,28 @@ func _restore_defaults() -> void:
 	_apply_window_size()
 	_save_preferences()
 
+## Restores the default keyboard shortcuts and tap behavior.
 func reset_controls() -> void:
 	shortcuts = DEFAULT_KEYS.duplicate()
 	tap_mode = TapMode.DIRECTION
 
+## Returns voices exposed by the platform text-to-speech backend.
 static func speech_voices() -> Array:
 	return Speech.voices()
 
+## Chooses the selected or best language-matched voice for a book.
 func speech_voice(passages: PackedStringArray) -> String:
 	return Speech.choose(tts_enabled, tts_voice, passages)
 
+## Returns whether the active ADV or NVL mode fills pages by measurement.
 func fill_enabled() -> bool:
 	return nvl_fill if nvl_mode else adv_fill
 
+## Persists the current reader and control preferences.
 func _save_preferences() -> void:
 	Preferences.save(self)
 
+## Opens the settings menu and supplies the callback used to return.
 func _settings(return_to: Callable) -> void:
 	Main.reader._clear()
 	var menu := Menu.new()

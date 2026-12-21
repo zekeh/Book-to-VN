@@ -14,6 +14,7 @@ const GAIJI_ALT_MAX := 8
 static var _gaiji := {}
 static var _space := RegEx.create_from_string("\\s+")
 
+## Encodes ruby events as private markers that survive passage splitting.
 static func _encode_ruby(events: Array) -> String:
 	var result := ""
 	var base := ""
@@ -34,6 +35,7 @@ static func _encode_ruby(events: Array) -> String:
 		base += event.text
 	return result + _ruby_segment(base, reading, result.ends_with(RUBY_CLOSE))
 
+## Builds one encoded ruby segment and records whether it continues a group.
 static func _ruby_segment(base: String, reading: String, joined: bool) -> String:
 	if base.is_empty():
 		return ""
@@ -42,6 +44,7 @@ static func _ruby_segment(base: String, reading: String, joined: bool) -> String
 	# Keep each rb/rt pair for wrapping, but remember which belong to one ruby element.
 	return RUBY_OPEN + base + RUBY_MID + (RUBY_CONTINUE if joined else "") + reading + RUBY_CLOSE
 
+## Removes encoded ruby markers and returns their spans in display text.
 static func _extract_ruby(raw: String) -> Dictionary:
 	var text := ""
 	var spans := []
@@ -68,6 +71,48 @@ static func _extract_ruby(raw: String) -> Dictionary:
 		pos = close + 1
 	return {"text": text, "spans": spans}
 
+## Handles ruby markup and reports whether the tag was consumed by the ruby parser.
+static func _ruby_tag(archive: ZIPReader, tag: String, kind: int, path: String, xml: XMLParser,
+		state: Dictionary) -> bool:
+	if tag == "ruby":
+		_ruby_depth(kind, state)
+		return true
+	if state.ruby_depth == 0:
+		return false
+	if kind == XMLParser.NODE_ELEMENT:
+		_ruby_element(archive, tag, path, xml, state)
+	elif tag in ["rb", "rt", "rp"]:
+		state.ruby_role = "base"
+	return true
+
+## Tracks nested ruby elements and emits encoded furigana when the group closes.
+static func _ruby_depth(kind: int, state: Dictionary) -> void:
+	if kind == XMLParser.NODE_ELEMENT:
+		state.ruby_depth += 1
+		if state.ruby_depth == 1:
+			state.ruby_events.clear()
+			state.ruby_role = "base"
+	else:
+		state.ruby_depth = maxi(0, state.ruby_depth - 1)
+		if state.ruby_depth == 0:
+			state.text += _encode_ruby(state.ruby_events)
+
+## Routes ruby base, reading, parenthesis, and inline-image tokens.
+static func _ruby_element(archive: ZIPReader, tag: String, path: String, xml: XMLParser,
+		state: Dictionary) -> void:
+	if tag == "rt":
+		state.ruby_role = "reading"
+	elif tag == "rp":
+		state.ruby_role = "ignore"
+	elif tag == "rb":
+		state.ruby_role = "base"
+	elif tag in ["img", "image"]:
+		var source := _img_src(xml, tag)
+		var image_path := path.get_base_dir().path_join(source).simplify_path()
+		state.ruby_events.append({"type": "base", "text": _gaiji_char(archive,
+			image_path, source, xml.get_named_attribute_value_safe("alt"))})
+
+## Loads filename and hash mappings for image-only glyph characters.
 static func _load_gaiji() -> void:
 	# res://gaiji.json maps inline image (gaiji) filenames or sha256 hex to the
 	# character they represent.
@@ -79,12 +124,14 @@ static func _load_gaiji() -> void:
 	if parsed is Dictionary:
 		_gaiji = parsed
 
+## Returns and decodes the image URL used by HTML or SVG image elements.
 static func _img_src(xml: XMLParser, tag: String) -> String:
 	var src := xml.get_named_attribute_value_safe("src" if tag == "img" else "xlink:href")
 	if src.is_empty():
 		src = xml.get_named_attribute_value_safe("href")
 	return src.get_slice("#", 0).uri_decode()
 
+## Resolves an inline image to short alt text, a mapped character, or a placeholder.
 static func _gaiji_char(archive: ZIPReader, zip_path: String, src: String, alt: String) -> String:
 	if not alt.is_empty() and alt.length() <= GAIJI_ALT_MAX:
 		return alt
@@ -106,6 +153,7 @@ static func _gaiji_char(archive: ZIPReader, zip_path: String, src: String, alt: 
 		push_warning("Missing inline image (gaiji): %s" % zip_path)
 	return "〓"
 
+## Splits long Japanese or English text near sentence boundaries within size limits.
 static func _split_text(text: String) -> PackedStringArray:
 	var chunks := PackedStringArray()
 	if text.contains("。"):
@@ -129,6 +177,7 @@ static func _split_text(text: String) -> PackedStringArray:
 		chunks.append(text)
 	return chunks
 
+## Clips ruby spans to the portion of text retained in one passage.
 static func _spans_in(spans: Array, start: int, end: int) -> Array:
 	var visible := []
 	for span in spans:

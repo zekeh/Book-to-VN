@@ -7,6 +7,7 @@ var picker := FileDialog.new()
 var path_label: Label
 var reset: Button
 
+## Builds the desktop folder preferences tab and home-folder summary.
 static func build(options: Settings, list: VBoxContainer) -> void:
 	if not options.home_dir.is_empty():
 		Helpers._label(list, "Home: " + options.home_dir, Constants.HINT_FONT_SIZE)
@@ -19,6 +20,7 @@ static func build(options: Settings, list: VBoxContainer) -> void:
 	Helpers._label(list, "New books are imported automatically. Changing folders keeps existing books and saves.",
 		Constants.HINT_FONT_SIZE)
 
+## Creates Browse, Reset, and current-path controls for one media folder.
 func _setup(folder: String, options: Settings) -> void:
 	key = folder
 	var row := Helpers._row(self)
@@ -37,6 +39,7 @@ func _setup(folder: String, options: Settings) -> void:
 	picker.dir_selected.connect(_set_folder.bind(options))
 	_update_row(options)
 
+## Persists or resets a folder choice, then refreshes assets and imports.
 func _set_folder(path: String, options: Settings) -> void:
 	if path.is_empty():
 		options.preferences.erase_section_key("directories", key)
@@ -49,6 +52,7 @@ func _set_folder(path: String, options: Settings) -> void:
 	options._save_preferences()
 	_update_row(options)
 
+## Refreshes the displayed path, reset availability, and picker location.
 func _update_row(options: Settings) -> void:
 	var path := ProjectSettings.globalize_path(options.directories[key])
 	path_label.text = path

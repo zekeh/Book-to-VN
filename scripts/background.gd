@@ -3,6 +3,7 @@ extends Control
 var backdrop := AnimatedView.new()
 var solid := ColorRect.new()
 
+## Creates solid-color and animated background layers and connects preference signals.
 func _ready() -> void:
 	solid.mouse_filter = MOUSE_FILTER_IGNORE
 	solid.color = settings.background_color
@@ -17,5 +18,6 @@ func _ready() -> void:
 	settings.background_color_changed.connect(func(color: Color): solid.color = color)
 	_set_background(settings.background)
 
+## Updates the animated layer from the configured backgrounds folder.
 func _set_background(filename: String) -> void:
 	backdrop.set_media("" if filename.is_empty() else settings.directories.backgrounds.path_join(filename))
