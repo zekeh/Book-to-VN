@@ -31,7 +31,7 @@ static func _reading_style(options: Settings, list: VBoxContainer) -> Array:
 	style.add_item("ADV - Dialogue box")
 	style.add_item("NVL - Full page")
 	style.select(1 if options.nvl_mode else 0)
-	var adv_toggle := Helpers._check_row(list, "Add to fit", options.adv_fill, func(enabled: bool):
+	var adv_toggle := Helpers._check_row(list, "Fill Page", options.adv_fill, func(enabled: bool):
 		options.adv_fill = enabled
 		options._save_preferences()
 	)
@@ -55,29 +55,16 @@ static func _steps_row(options: Settings, parent: Control) -> void:
 		options._save_preferences()
 	)
 
-## Creates vertical and force-vertical controls and returns their spacing updater.
+## Creates the vertical control and returns its spacing updater.
 static func _vertical_rows(options: Settings, parent: Control, spacing_row: HBoxContainer,
 		) -> Callable:
-	var vertical_allowed := func() -> bool:
-		return options.force_vertical or Reader.vertical_supported or not globals.reading
-	var vertical_ok := func() -> bool:
-		return options.vertical_text and vertical_allowed.call()
 	var vertical_toggle := Helpers._check_row(parent, "Vertical text (right to left)",
 			options.vertical_text, func(_enabled: bool): pass)
-	vertical_toggle.disabled = not vertical_allowed.call()
-	var force_toggle := Helpers._check_row(parent, "Force vertical",
-			options.force_vertical, func(_enabled: bool): pass)
 	var update_spacing := func():
-		spacing_row.visible = not (options.nvl_mode and vertical_ok.call())
+		spacing_row.visible = not (options.nvl_mode and options.vertical_text)
 	update_spacing.call()
 	vertical_toggle.toggled.connect(func(enabled: bool):
 		options.vertical_text = enabled
-		update_spacing.call()
-		options._save_preferences()
-	)
-	force_toggle.toggled.connect(func(enabled: bool):
-		options.force_vertical = enabled
-		vertical_toggle.disabled = not vertical_allowed.call()
 		update_spacing.call()
 		options._save_preferences()
 	)

@@ -15,9 +15,6 @@ var current_background := ""
 var current_music := ""
 var subtitles := false
 var chapter_label: Label
-static var vertical_supported := true
-static var _cjk := RegEx.create_from_string("[\\x{3000}-\\x{303F}\\x{3040}-\\x{30FF}\\x{3400}-\\x{4DBF}" \
-	+ "\\x{4E00}-\\x{9FFF}\\x{F900}-\\x{FAFF}\\x{FF01}-\\x{FF5E}\\x{AC00}-\\x{D7AF}]")
 var chapter_intro: Control
 var _furigana_done := {}
 var background_only := false
@@ -138,13 +135,6 @@ func _finish_intro() -> void:
 		_remove_intro()
 		_show_text()
 
-## Detects CJK text that can use the vertical reading layout.
-static func _supports_vertical() -> bool:
-	for text in globals.passages:
-		if _cjk.search(text):
-			return true
-	return false
-
 ## Changes configured background and music only when their scene values differ.
 func _apply_scene(line: Dictionary) -> void:
 	var background: String = line.get("background", "")
@@ -175,7 +165,6 @@ func open_book(id: String) -> void:
 	globals.state = state
 	book_id = id
 	globals.passages = SRT.passages if is_srt else EPUB.passages
-	vertical_supported = _supports_vertical()
 	subtitles = is_srt
 	playback.set_recording(Library.audio_for(id, state) if is_srt else "")
 	if is_srt:

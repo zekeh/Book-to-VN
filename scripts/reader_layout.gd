@@ -16,10 +16,9 @@ var passage_separator := "\n"
 func _init(controller: Reader) -> void:
 	reader = controller
 
-## Reports whether the current settings and book support vertical NVL.
+## Reports whether vertical NVL is enabled.
 static func vertical_active() -> bool:
-	return settings.nvl_mode and settings.vertical_text \
-		and (Reader.vertical_supported or settings.force_vertical)
+	return settings.nvl_mode and settings.vertical_text
 
 ## Returns the nearest chapter, contents, or scene boundary before an index.
 static func _section_start(index: int) -> int:

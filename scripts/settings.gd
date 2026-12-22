@@ -61,7 +61,6 @@ var passage_spacing: String
 var nvl_fill: bool
 var nvl_step: int
 var vertical_text: bool
-var force_vertical: bool
 var preferences := ConfigFile.new()
 var directories := DEFAULT_DIRS.duplicate()
 var home_dir := ""
@@ -119,7 +118,6 @@ func _apply_reading(values: Dictionary) -> void:
 	nvl_fill = values.nvl_fill
 	nvl_step = values.nvl_step
 	vertical_text = values.vertical_text
-	force_vertical = values.force_vertical
 	voice_volume = values.voice_volume
 	tts_enabled = values.tts_enabled
 	tts_voice = values.tts_voice

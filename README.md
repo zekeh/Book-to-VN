@@ -124,20 +124,7 @@ Use the switch beside **Config** in the Library to turn a book's custom
 settings on or off without removing any files. The switch controls both master
 and individual JSON, defaults to on, and is remembered separately for each book.
 
-Select **Add config** beside an EPUB or SRT in the Library. To try it,
-attach `books/sample-config/sample.json` to `夕焼け郵便局` on desktop and
-choose Saves > Read from start. The first five passages use the config;
-line 4 includes a Japanese voice sample synthesized with Microsoft Haruka.
-
-For `books/alice-in-wonderland.epub`, attach
-`books/sample-config/alice-in-wonderland.json`. This sample covers the
-title and Chapter I (passages 29-103 in this edition). Alice uses the
-existing sister portrait, and the music starts at the rabbit hole on line 39.
-
-For `gongitsune.m4b`, keep it beside `gongitsune.srt` and attach
-`books/sample-config/gongitsune.json` to the **[SRT + M4B]** entry, not the
-EPUB. The sample adds backgrounds, speaker labels and furigana across all
-277 passages. Turn on Voice to hear the original recording.
+Select **Add config** beside an EPUB or SRT in the Library
 
 Use a UTF-8 JSON file with a `lines` list or object. Use the **1-based passage
 numbers** in the reader, not wrapped screen rows, EPUB source lines or SRT
@@ -191,8 +178,7 @@ timestamps. Use ADV without Add to fit to check the numbers. For example:
   On desktop, paths are relative to the JSON folder, e.g. `voices/001.ogg`.
   Keep these files in place. Use forward slashes and no `..` or absolute paths.
   A plain background or music filename also looks in the app's `backgrounds/`
-  or `music/` folder. `res://` paths refer to bundled assets. The browser
-  can only use bundled media, not local files beside an uploaded JSON file.
+  or `music/` folder. The browser can only use bundled media, not local files beside an uploaded JSON file.
 - The app saves copies of the JSON files, not the media. **Config > Merge**
   adds a file using the same field rules and its own folder for media.
   **Config > Replace** starts over with one file, and **Config > Remove**
@@ -294,8 +280,7 @@ fonts="media/fonts"
 music="media/music"
 ```
 
-- Use forward slashes. `res://` means bundled resources and `user://` means
-  app storage. Web and mobile should use bundled or app storage paths.
+- Use forward slashes.
 - `books` sets the startup scan folder and the starting folder for both
   desktop book imports and the JSON config picker. Changing it does not move
   or remove existing imports.
