@@ -4,9 +4,14 @@ const MIN_RUBY_SIZE := 8
 const RUBY_SCALE := 0.46
 const LAYOUT_FRAMES := 3
 const BASELINE_GAP := 0.12
+const HOVER_PADDING := 2.0
 
 var label: Label
 var annotations := []
+var hover_enabled := false
+var click_enabled := false
+var hover_group := Vector2i(-1, -1)
+var clicked_group := Vector2i(-1, -1)
 var _warmup := 0
 
 ## Calculates a readable furigana size from the main font size.
@@ -35,13 +40,83 @@ func _ready() -> void:
 	set_process(false)
 
 ## Targets a Label and replaces the annotations drawn above its text.
-func configure(target: Label, items: Array) -> void:
+func configure(target: Label, items: Array, on_hover := false, on_click := false) -> void:
 	label = target
 	annotations = items
+	hover_enabled = on_hover
+	click_enabled = on_click
+	hover_group = Vector2i(-1, -1)
+	clicked_group = Vector2i(-1, -1)
 	visible = not items.is_empty()
 	_invalidate()
 	if not label.resized.is_connected(_invalidate):
 		label.resized.connect(_invalidate)
+
+## Updates the joined ruby group whose base text contains the mouse.
+func update_hover(viewport_point: Vector2) -> void:
+	var next := Vector2i(-1, -1)
+	if hover_enabled:
+		var index := _annotation_at_viewport(viewport_point)
+		if index >= 0:
+			next = _joined_group(index)
+	if next != hover_group:
+		hover_group = next
+		queue_redraw()
+
+## Reports whether a click or tap starts on an annotated word.
+func click_hit(viewport_point: Vector2) -> bool:
+	return click_enabled and _annotation_at_viewport(viewport_point) >= 0
+
+## Toggles the clicked reading and reports whether the input was consumed.
+func toggle_click(viewport_point: Vector2) -> bool:
+	if not click_enabled:
+		return false
+	var index := _annotation_at_viewport(viewport_point)
+	if index < 0:
+		return false
+	var group := _joined_group(index)
+	clicked_group = Vector2i(-1, -1) if clicked_group == group else group
+	queue_redraw()
+	return true
+
+## Finds the annotation at a viewport position, respecting clipping and visibility.
+func _annotation_at_viewport(viewport_point: Vector2) -> int:
+	if not is_instance_valid(label) or not label.is_visible_in_tree() or not _inside_scroll(viewport_point):
+		return -1
+	var point: Vector2 = label.get_global_transform_with_canvas().affine_inverse() * viewport_point
+	return _annotation_at(point)
+
+## Reports whether the pointer is inside the clipped text scroll area.
+func _inside_scroll(viewport_point: Vector2) -> bool:
+	var node: Node = label.get_parent()
+	while node:
+		if node is ScrollContainer:
+			var point: Vector2 = node.get_global_transform_with_canvas().affine_inverse() * viewport_point
+			return Rect2(Vector2.ZERO, node.size).has_point(point)
+		node = node.get_parent()
+	return true
+
+## Finds the annotation whose base glyph bounds contain a Label-local point.
+func _annotation_at(point: Vector2) -> int:
+	for item in annotations.size():
+		var annotation: Dictionary = annotations[item]
+		var start := clampi(annotation.start, 0, label.text.length())
+		var end := clampi(annotation.end, start, label.text.length())
+		for character in range(start, end):
+			var rect := label.get_character_bounds(character)
+			if rect.size.x > 0 and rect.size.y > 0 and rect.grow(HOVER_PADDING).has_point(point):
+				return item
+	return -1
+
+## Expands one segment to the complete ruby group encoded by adjacent rb/rt pairs.
+func _joined_group(index: int) -> Vector2i:
+	var first := index
+	while first > 0 and annotations[first].get("joined", false):
+		first -= 1
+	var end := index + 1
+	while end < annotations.size() and annotations[end].get("joined", false):
+		end += 1
+	return Vector2i(first, end)
 
 ## Schedules redraws while Godot’s character bounds settle.
 func _invalidate() -> void:
@@ -69,10 +144,22 @@ func _draw() -> void:
 	for segment in _reading_segments():
 		_draw_reading(segment, font, ruby_size, color, outline_size, outline_color)
 
+## Reports whether reveal mode is off or a trigger selected this annotation.
+func _annotation_visible(index: int) -> bool:
+	if not hover_enabled and not click_enabled:
+		return true
+	for group in [hover_group, clicked_group]:
+		if group.x >= 0 and index >= group.x and index < group.y:
+			return true
+	return false
+
 ## Converts character spans into joined per-line reading bounds.
 func _reading_segments() -> Array:
 	var runs := []
-	for annotation in annotations:
+	for index in annotations.size():
+		if not _annotation_visible(index):
+			continue
+		var annotation: Dictionary = annotations[index]
 		var start := clampi(annotation.start, 0, label.text.length())
 		var end := clampi(annotation.end, start, label.text.length())
 		if end <= start:

@@ -16,6 +16,9 @@ The Godot Output panel logs the selected path (filename on Web) and passage coun
 - In ADV, tap anywhere in the dialogue to advance. Outside the dialogue
   and in horizontal NVL, the leftmost 20% goes back. In vertical NVL, the
   rightmost 20% goes back. The rest advances. Arrow keys follow reading direction.
+- Furigana stays visible by default. Settings > Reading can instead turn it off,
+  hide it until you hover a word, or hide it until you click/tap a word to toggle
+  its reading. Revealing a word does not advance the page.
 - **Hide** or **H** shows only the background. Click, tap or press H again
   to return to the same passage. Autoplay and voice pause; music continues.
 - **Chapters** opens the EPUB chapter list. Select a title to jump or Return

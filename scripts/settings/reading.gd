@@ -2,6 +2,7 @@ extends Constants
 
 const STEP_PICKER_WIDTH := 170
 const SPACING_PICKER_WIDTH := 130
+const FURIGANA_PICKER_WIDTH := 140
 const SPEED_STEP := 1000
 
 ## Builds reading style, NVL grouping, vertical text, spacing, and reader toggles.
@@ -120,8 +121,16 @@ static func _reader_toggles(options: Settings, list: VBoxContainer) -> void:
 		options.show_progress = enabled
 		options._save_preferences()
 	)
-	Helpers._check_row(list, "Show Furigana", options.show_furigana, func(enabled: bool):
-		options.show_furigana = enabled
+	var furigana_row := Helpers._row(list)
+	Helpers._label(furigana_row, "Furigana")
+	var furigana := Helpers._picker(furigana_row, FURIGANA_PICKER_WIDTH)
+	furigana.add_item("Never")
+	furigana.add_item("Always")
+	furigana.add_item("On hover")
+	furigana.add_item("On click/tap")
+	furigana.select(Settings.FURIGANA_MODES.find(options.furigana_mode))
+	furigana.item_selected.connect(func(index: int):
+		options.furigana_mode = Settings.FURIGANA_MODES[index]
 		options._save_preferences()
 		if globals.reading:
 			Main.reader._show_text(true)

@@ -6,7 +6,7 @@ const PORTRAIT_SIZE := 64
 var illustration: Illustration
 var first_new_character := 0
 var ruby_spacer: Control
-var ruby_overlay: Control
+var ruby_overlay: RubyOverlay
 var panel: PanelContainer
 var textbox_style: StyleBoxFlat
 var portrait: AnimatedView
@@ -155,10 +155,33 @@ func _horizontal_text(box: VBoxContainer) -> void:
 		reader.scroll.get_v_scroll_bar().changed.connect(
 			_scroll_to_passage.bind(dialogue, reader.scroll), CONNECT_DEFERRED)
 
+## Routes mouse movement to the active horizontal or vertical ruby renderer.
+func update_hover(viewport_point: Vector2) -> void:
+	if is_instance_valid(vertical_page) and vertical_page.is_inside_tree():
+		vertical_page.update_hover(viewport_point)
+	elif is_instance_valid(ruby_overlay) and ruby_overlay.is_inside_tree():
+		ruby_overlay.update_hover(viewport_point)
+
+## Reports whether a press begins on an annotated word in the active renderer.
+func click_hit(viewport_point: Vector2) -> bool:
+	if is_instance_valid(vertical_page) and vertical_page.is_inside_tree():
+		return vertical_page.click_hit(viewport_point)
+	if is_instance_valid(ruby_overlay) and ruby_overlay.is_inside_tree():
+		return ruby_overlay.click_hit(viewport_point)
+	return false
+
+## Toggles a reading in the active renderer.
+func toggle_click(viewport_point: Vector2) -> bool:
+	if is_instance_valid(vertical_page) and vertical_page.is_inside_tree():
+		return vertical_page.toggle_click(viewport_point)
+	if is_instance_valid(ruby_overlay) and ruby_overlay.is_inside_tree():
+		return ruby_overlay.toggle_click(viewport_point)
+	return false
+
 ## Offsets passage furigana spans into the combined page text.
 func _ruby_items(start: int, end: int) -> Array:
 	var items := []
-	if not settings.show_furigana:
+	if not settings.furigana_enabled():
 		return items
 	var offset := 0
 	for index in range(start, end):
@@ -253,7 +276,7 @@ func _show_vertical(page_start: int, line: Dictionary) -> void:
 	vertical_page.apply_style(line)
 	var annotations := []
 	for i in range(page_start, group_end):
-		annotations.append(reader.ruby_for(i) if settings.show_furigana else [])
+		annotations.append(reader.ruby_for(i) if settings.furigana_enabled() else [])
 	vertical_page.show_passages(globals.passages.slice(page_start, group_end),
 		group_start - page_start, annotations)
 
@@ -270,7 +293,8 @@ func _render_text(page_start: int, line: Dictionary, text: String) -> void:
 	ruby_spacer.custom_minimum_size.y = ruby_reserve
 	ruby_spacer.visible = not ruby_items.is_empty()
 	dialogue.add_theme_constant_override("line_spacing", ruby_reserve if ruby_items else 0)
-	ruby_overlay.configure(dialogue, ruby_items)
+	ruby_overlay.configure(dialogue, ruby_items,
+		settings.furigana_hover(), settings.furigana_click())
 	if not settings.nvl_mode:
 		reader.scroll.scroll_vertical = 0
 		return

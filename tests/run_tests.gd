@@ -5,8 +5,10 @@ const SUITES := [
 	preload("unit/test_epub.gd"),
 	preload("unit/test_book_config.gd"),
 	preload("unit/test_animated.gd"),
+	preload("unit/test_settings.gd"),
 	preload("integration/test_import.gd"),
 	preload("integration/test_reader.gd"),
+	preload("integration/test_furigana_reveal.gd"),
 ]
 
 ## Runs every suite and exits nonzero when any expectation fails.

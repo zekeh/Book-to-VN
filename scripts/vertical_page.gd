@@ -5,6 +5,7 @@ const RubyOverlay = preload("ruby_overlay.gd")
 const COLUMN_SCALE := 1.6
 const RUBY_SCALE := 0.5
 const RUBY_GAP := 0.14
+const HOVER_PADDING := 2.0
 const BREAKS := TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE
 const ROTATE_IF_UNCHANGED := "─━┄┅┈┉╌╍═╴╶╸╺╼╾-‐‑‒–—―−－﹣ーｰ〜～~…‥⋯:：=＝→←↔⇒⇐⇔()[]{}（）［］｛｝「」『』〈〉《》【】〔〕〖〗〘〙〚〛｢｣"
 
@@ -20,6 +21,8 @@ var ruby_lane := 0
 var previous_width := 0
 var first_new := 0
 var text_height := 0.0
+var hovered_reading := Vector2i(-1, -1)
+var clicked_reading := Vector2i(-1, -1)
 var reader_font: Font
 var font_size: int
 var text_color: Color
@@ -56,10 +59,56 @@ func show_passages(passages: PackedStringArray, first_new_index: int, annotation
 	first_new = first_new_index
 	texts = passages
 	rubies = annotations
+	hovered_reading = Vector2i(-1, -1)
+	clicked_reading = Vector2i(-1, -1)
 	var has_ruby := annotations.any(func(items): return not items.is_empty())
 	ruby_lane = ruby_size + ruby_gap if has_ruby else 0
 	column_width = width_per_column(has_ruby)
 	_layout_columns()
+
+## Updates the merged vertical reading whose base text contains the mouse.
+func update_hover(viewport_point: Vector2) -> void:
+	var next := Vector2i(-1, -1)
+	if settings.furigana_hover() and is_visible_in_tree() \
+			and _inside_scroll(viewport_point):
+		next = _reading_at(viewport_point)
+	if next != hovered_reading:
+		hovered_reading = next
+		queue_redraw()
+
+## Reports whether a click or tap starts on an annotated word.
+func click_hit(viewport_point: Vector2) -> bool:
+	return settings.furigana_click() and is_visible_in_tree() \
+			and _inside_scroll(viewport_point) \
+			and _reading_at(viewport_point) != Vector2i(-1, -1)
+
+## Toggles the clicked reading and reports whether the input was consumed.
+func toggle_click(viewport_point: Vector2) -> bool:
+	if not click_hit(viewport_point):
+		return false
+	var reading := _reading_at(viewport_point)
+	clicked_reading = Vector2i(-1, -1) if clicked_reading == reading else reading
+	queue_redraw()
+	return true
+
+## Reports whether the pointer is inside the clipped column scroll area.
+func _inside_scroll(viewport_point: Vector2) -> bool:
+	var point: Vector2 = scroll.get_global_transform_with_canvas().affine_inverse() * viewport_point
+	return Rect2(Vector2.ZERO, scroll.size).has_point(point)
+
+## Finds a reading by column and merged-reading index at a viewport position.
+func _reading_at(viewport_point: Vector2) -> Vector2i:
+	var point: Vector2 = get_global_transform_with_canvas().affine_inverse() * viewport_point
+	var x := size.x
+	for column in columns.size():
+		x -= column_width
+		if point.x < x or point.x >= x + column_width - ruby_lane:
+			continue
+		for reading in column_readings[column].size():
+			var item: Dictionary = column_readings[column][reading]
+			if point.y >= item.bounds.x - HOVER_PADDING and point.y <= item.bounds.y + HOVER_PADDING:
+				return Vector2i(column, reading)
+	return Vector2i(-1, -1)
 
 ## Creates a vertically shaped TextLine using the active reader font.
 func _vertical_line(text: String, pixels := 0) -> TextLine:
@@ -120,6 +169,8 @@ func _layout_columns() -> void:
 	text_height = size.y
 	if text_height <= 0 or texts.is_empty():
 		return
+	hovered_reading = Vector2i(-1, -1)
+	clicked_reading = Vector2i(-1, -1)
 	columns.clear()
 	column_readings.clear()
 	for i in texts.size():
@@ -159,7 +210,7 @@ func _draw() -> void:
 			draw_set_transform(center, PI / 2.0)
 			_draw_line(mark, -mark.get_size() / 2.0, outline_size)
 			draw_set_transform(Vector2.ZERO)
-		_draw_ruby(column_readings[index], axis)
+		_draw_ruby(column_readings[index], axis, index)
 
 ## Clips and measures furigana belonging to one wrapped column.
 func _column_readings(passage: int, start: int, end: int, text: String) -> Array:
@@ -180,8 +231,13 @@ func _column_readings(passage: int, start: int, end: int, text: String) -> Array
 		item.line = _vertical_line(item.reading, ruby_size)
 	return readings
 
+## Reports whether reveal mode is off or a trigger selected this reading.
+func _reading_revealed(key: Vector2i) -> bool:
+	var reveal_mode := settings.furigana_reveal()
+	return not reveal_mode or hovered_reading == key or clicked_reading == key
+
 ## Draws continuous readings beside their columns without overlapping neighbors.
-func _draw_ruby(readings: Array, axis: float) -> void:
+func _draw_ruby(readings: Array, axis: float, column: int) -> void:
 	var x := roundf(axis + (font_size + ruby_size) / 2.0 + ruby_gap)
 	var top := 0.0
 	for i in readings.size():
@@ -193,7 +249,8 @@ func _draw_ruby(readings: Array, axis: float) -> void:
 		var line: TextLine = item.line
 		var height := line.get_size().y
 		var draw_height := minf(height, bottom - top)
-		if draw_height > 0:
+		var key := Vector2i(column, i)
+		if draw_height > 0 and _reading_revealed(key):
 			var y := clampf((item.bounds.x + item.bounds.y - draw_height) / 2.0, top, bottom - draw_height)
 			draw_set_transform(Vector2(x, roundf(y)), 0, Vector2(1, draw_height / height))
 			_draw_line(line, Vector2(-line.get_line_ascent(), 0), ceili(outline_size / 2.0))

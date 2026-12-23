@@ -21,6 +21,8 @@ var background_only := false
 var progress: Label
 var next: Button
 var scroll: ScrollContainer
+var ruby_press := false
+var ruby_press_position := Vector2.ZERO
 
 ## Creates the persistent reader view, playback, input, and scene-audio controllers.
 func _init() -> void:
@@ -32,7 +34,27 @@ func _init() -> void:
 
 ## Routes keyboard and pointer input through the reader input controller.
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		view.update_hover(event.position)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		_ruby_click_input(event.pressed, event.canceled, event.position)
 	controls.handle(event)
+
+## Tracks and consumes word taps without treating drags as reading reveals.
+func _ruby_click_input(pressed: bool, canceled: bool, position: Vector2) -> void:
+	if pressed:
+		ruby_press = _ruby_click_allowed() and view.click_hit(position)
+		ruby_press_position = position
+		return
+	if ruby_press and not canceled and ruby_press_position.distance_to(position) < ReaderInput.TAP_SLOP \
+			and view.toggle_click(ruby_press_position):
+		get_viewport().set_input_as_handled()
+	ruby_press = false
+
+## Restricts ruby taps to unobstructed text pages.
+func _ruby_click_allowed() -> bool:
+	return globals.reading and globals.image_index < 0 and not background_only and not chapter_intro \
+			and not Helpers._dialog_open() and not view.illustration.overlay
 
 ## Adds the full-window animated scene background behind the interface.
 func attach_background(parent: Control) -> void:

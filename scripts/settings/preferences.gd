@@ -16,7 +16,7 @@ static func _default_values() -> Dictionary:
 		"music_track": "", "music_volume": DEFAULT_MUSIC_VOLUME, "voice_volume": VOLUME_MAX,
 		"background": "day.png", "background_color": RenderingServer.get_default_clear_color(),
 		"tts_enabled": false, "tts_voice": "", "tts_furigana": false,
-		"show_furigana": true,
+		"furigana_mode": "always",
 	}
 
 ## Returns defaults.ini locations in increasing precedence order.
@@ -102,12 +102,34 @@ static func merge(options: Settings, values: Dictionary, config: ConfigFile) -> 
 		value = _clean_value(options, key, value)
 		if value != null:
 			values[key] = value
+	_migrate_furigana_mode(values, config)
+
+## Converts the former independent furigana booleans to one exclusive mode.
+static func _migrate_furigana_mode(values: Dictionary, config: ConfigFile) -> void:
+	if config.has_section_key("reader", "furigana_mode") \
+			or not config.has_section_key("reader", "show_furigana"):
+		return
+	var shown: Variant = config.get_value("reader", "show_furigana")
+	if not shown is bool:
+		return
+	var mode := "always" if shown else "never"
+	if shown:
+		var hover: Variant = config.get_value("reader", "show_furigana_on_hover", false)
+		var click: Variant = config.get_value("reader", "show_furigana_on_click", false)
+		if click is bool and click:
+			mode = "click"
+		elif hover is bool and hover:
+			mode = "hover"
+	values.furigana_mode = mode
 
 ## Validates and clamps one preference value.
 static func _clean_value(options: Settings, key: String, value: Variant) -> Variant:
 	match key:
 		"passage_spacing":
 			if value not in ["space", "newline"]:
+				return null
+		"furigana_mode":
+			if value not in Settings.FURIGANA_MODES:
 				return null
 		"characters_per_hour":
 			return clampi(value, 1, MAX_READING_SPEED)
@@ -199,7 +221,7 @@ static func _reader_values(options: Settings) -> Dictionary:
 		"tts_enabled": options.tts_enabled,
 		"tts_voice": options.tts_voice,
 		"tts_furigana": options.tts_furigana,
-		"show_furigana": options.show_furigana,
+		"furigana_mode": options.furigana_mode,
 		"background": options.background,
 		"background_color": options.background_color,
 	}

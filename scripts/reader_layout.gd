@@ -96,7 +96,7 @@ static func _hard_boundary(index: int, direction: int) -> bool:
 
 ## Adds one candidate passage to the measurement and checks the available area.
 func _fits(index: int, measurement: Dictionary) -> bool:
-	var has_ruby := settings.show_furigana and not reader.ruby_for(index).is_empty()
+	var has_ruby := settings.furigana_enabled() and not reader.ruby_for(index).is_empty()
 	measurement.ruby = measurement.ruby or has_ruby
 	var passage: String = globals.passages[index]
 	if vertical_page:

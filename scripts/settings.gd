@@ -18,6 +18,7 @@ const DEFAULT_KEYS := {
 	"library": KEY_ESCAPE,
 }
 const TAP_MODES := ["Reading direction", "Back on left", "Back on right", "Always advance"]
+const FURIGANA_MODES := ["never", "always", "hover", "click"]
 enum TapMode { DIRECTION, LEFT, RIGHT, ADVANCE }
 
 var shortcuts := DEFAULT_KEYS.duplicate()
@@ -47,7 +48,7 @@ var tts_voice: String:
 			tts_voice = value
 			speech_changed.emit()
 var tts_furigana: bool
-var show_furigana: bool
+var furigana_mode: String
 var windows_speech := preload("windows_speech.gd").new()
 var auto_copy: bool
 var autoplay: bool
@@ -122,7 +123,7 @@ func _apply_reading(values: Dictionary) -> void:
 	tts_enabled = values.tts_enabled
 	tts_voice = values.tts_voice
 	tts_furigana = values.tts_furigana
-	show_furigana = values.show_furigana
+	furigana_mode = values.furigana_mode
 
 ## Sets the global music level from a zero-to-100 percentage.
 func _set_music_volume(percent: int) -> void:
@@ -165,6 +166,22 @@ static func speech_voices() -> Array:
 ## Chooses the selected or best language-matched voice for a book.
 func speech_voice(passages: PackedStringArray) -> String:
 	return Speech.choose(tts_enabled, tts_voice, passages)
+
+## Reports whether ruby annotations should be extracted and rendered.
+func furigana_enabled() -> bool:
+	return furigana_mode != "never"
+
+## Reports whether furigana is hidden until its base text is hovered.
+func furigana_hover() -> bool:
+	return furigana_mode == "hover"
+
+## Reports whether furigana is hidden until its base text is clicked or tapped.
+func furigana_click() -> bool:
+	return furigana_mode == "click"
+
+## Reports whether furigana uses either interactive reveal mode.
+func furigana_reveal() -> bool:
+	return furigana_hover() or furigana_click()
 
 ## Returns whether the active ADV or NVL mode fills pages by measurement.
 func fill_enabled() -> bool:
