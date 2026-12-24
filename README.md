@@ -78,17 +78,25 @@ local Narrator voices and restart BookToVN. Follow the adapter's
 if the voice is not listed. For offline reading, disable online voices in
 the adapter; online engines can send passage text to their provider.
 
-In **Controls**, click a shortcut and press a single replacement key. Click
-again to cancel. If another action uses that key, confirm the swap or cancel.
-Changes save automatically. **Reset controls** restores only keys and taps.
+In **Controls**, click a keyboard key or controller button and press a single
+replacement. Click again to cancel. If another action uses that input, confirm
+the swap or cancel. Changes save automatically. **Reset controls** restores
+keys, controller buttons and taps.
 
-| Reader action | Default keys |
-| --- | --- |
-| Turn left / right (reversed in vertical NVL) | Left / Right arrows |
-| Next / previous regardless of direction | Space or Enter / Backspace |
-| Hide interface / autoplay | H / A |
-| Voice / replay | V / R |
-| Chapters / saves / settings / library | C / S / O / Escape |
+| Reader action | Default keys | Default controller |
+| --- | --- | --- |
+| Turn left / right (reversed in vertical NVL) | Left / Right arrows | D-pad left / right or left stick |
+| Next / previous regardless of direction | Space or Enter / Backspace | A/Cross, D-pad down or right trigger / B/Circle or left trigger |
+| Hide interface / autoplay | H / A | X/Square / Y/Triangle |
+| Voice / replay | V / R | Right shoulder / left shoulder |
+| Chapters / saves | C / S | D-pad up / left stick press |
+| Settings / library | O / Escape | Start/Menu / Back/Select |
+
+In menus, the D-pad or left stick moves focus, A/Cross accepts and B/Circle
+cancels or returns. Move the right stick to scroll overflowing text. Press the
+right stick to reveal or enlarge the current illustration; press it again, A or
+B to close the enlarged view. Stick directions, triggers and the illustration
+button are fixed; controller buttons listed in Controls can be remapped.
 
 Clicks and taps can follow reading direction, put Back on a fixed edge,
 or always advance. ADV dialogue always advances. A blurred illustration

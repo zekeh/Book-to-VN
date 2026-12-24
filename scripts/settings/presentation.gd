@@ -18,17 +18,22 @@ var textbox_style: StyleBoxFlat
 var button_theme := Theme.new()
 var hover_style: StyleBoxFlat
 var pressed_style: StyleBoxFlat
+var focus_style: StyleBoxFlat
 
 ## Creates shared textbox, button, hover, and pressed styles.
 func _setup_theme() -> void:
 	textbox_style = Helpers._style(INK)
 	hover_style = Helpers._style(INK)
 	pressed_style = Helpers._style(INK)
+	focus_style = Helpers._style(INK)
+	focus_style.set_border_width_all(2)
+	focus_style.border_color = Constants.CREAM
 	for type in ["Button", "OptionButton"]:
 		button_theme.set_stylebox("normal", type, textbox_style)
 		button_theme.set_stylebox("hover", type, hover_style)
 		button_theme.set_stylebox("pressed", type, pressed_style)
 		button_theme.set_stylebox("hover_pressed", type, pressed_style)
+		button_theme.set_stylebox("focus", type, focus_style)
 
 ## Reports whether the platform allows programmatic desktop resizing.
 static func _can_resize_window() -> bool:
@@ -55,6 +60,8 @@ func _set_textbox_color(color: Color) -> void:
 	var light := color.get_luminance() > LIGHT_BACKGROUND
 	hover_style.bg_color = color.darkened(HOVER_CONTRAST) if light else color.lightened(HOVER_CONTRAST)
 	pressed_style.bg_color = color.darkened(PRESSED_CONTRAST) if light else color.lightened(PRESSED_CONTRAST)
+	focus_style.bg_color = hover_style.bg_color
+	focus_style.border_color = INK if light else Constants.CREAM
 
 ## Updates normal, hover, focus, pressed, and disabled button text colors.
 func _set_font_color(color: Color) -> void:

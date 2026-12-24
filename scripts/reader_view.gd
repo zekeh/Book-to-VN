@@ -33,6 +33,7 @@ func build(allow_intro := false) -> void:
 		content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_build_textbox(content)
 	_build_footer(page)
+	page.get_viewport().gui_release_focus()
 	reader._present_page(allow_intro)
 
 ## Creates navigation, progress, chapter, save, and settings controls.

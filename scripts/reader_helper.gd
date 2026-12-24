@@ -122,11 +122,13 @@ static func _load_srt(audio_path: String) -> void:
 ## Builds the chapter menu and highlights the current chapter.
 static func show_chapters(reader: Reader) -> void:
 	reader._clear()
+	Main.page.set_meta("return_action", reader.view.build)
 	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Chapters", MENU_TITLE_SIZE)
 	Helpers._button(header, "Return", reader.view.build)
 	var list := Helpers._list(Main.page)
 	var current := globals.chapter_starts.bsearch(globals.position_index, false) - 1
+	var current_button: Button
 	for i in globals.chapter_starts.size():
 		var active := i == current and globals.position_index < globals.chapter_end
 		var label := globals.chapter_titles[i] if not globals.chapter_titles[i].is_empty() else "Chapter %d" % (i + 1)
@@ -135,11 +137,17 @@ static func show_chapters(reader: Reader) -> void:
 		button.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		button.add_theme_font_size_override("font_size", CHAPTER_BUTTON_SIZE)
 		if active:
+			current_button = button
 			(list.get_parent() as ScrollContainer).ensure_control_visible.call_deferred(button)
+	if current_button:
+		current_button.grab_focus()
+	else:
+		Helpers._focus_first(list)
 
 ## Builds numbered save slots and the read-from-start action.
 static func show_slots(reader: Reader) -> void:
 	reader._clear()
+	Main.page.set_meta("return_action", reader.view.build)
 	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Saves", MENU_TITLE_SIZE)
 	Helpers._button(header, "Return", reader.view.build)
@@ -154,6 +162,7 @@ static func show_slots(reader: Reader) -> void:
 		Helpers._button(row, "Slot %s : %s" % [slot, caption], reader._load_slot.bind(saved, slot)).disabled = saved < 0
 		Helpers._button(row, "Save" if saved < 0 else "Overwrite", reader._store_slot.bind(slot), true)
 	Helpers._button(list, "Read from start", reader._load_slot.bind(0))
+	Helpers._focus_first(list)
 
 ## Creates a tappable full-window chapter title with a timed fade.
 static func show_chapter_intro(chapter: int, finish: Callable) -> Control:

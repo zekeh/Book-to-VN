@@ -2,9 +2,14 @@ extends RefCounted
 
 const TAP_SLOP := 10
 const BACK_TAP_FRACTION := Constants.BACK_TAP_FRACTION
+const AXIS_ENTER := 0.65
+const AXIS_RELEASE := 0.3
+const SCROLL_DEADZONE := 0.25
+const SCROLL_SPEED := 800.0
 
 var reader: Reader
 var tap_start := Vector2.ZERO
+var axis_directions := {}
 
 ## Stores the reader controlled by this input handler.
 func _init(controller: Reader) -> void:
@@ -25,11 +30,23 @@ func handle(event: InputEvent) -> void:
 		_preview_key(event)
 	elif event is InputEventKey and event.pressed:
 		_key_input(event)
+	elif event is InputEventJoypadButton and reader.view.illustration.overlay:
+		_preview_pad(event)
+	elif event is InputEventJoypadButton and event.pressed:
+		_pad_input(event)
+	elif event is InputEventJoypadMotion:
+		_axis_input(event)
 
 ## Consumes keys while an enlarged illustration is open, including Escape.
 func _preview_key(event: InputEventKey) -> void:
 	reader.get_viewport().set_input_as_handled()
 	if event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+		reader.view.illustration.close_image()
+
+## Consumes controller input while an enlarged illustration is open.
+func _preview_pad(event: InputEventJoypadButton) -> void:
+	reader.get_viewport().set_input_as_handled()
+	if event.pressed and event.button_index in [JOY_BUTTON_A, JOY_BUTTON_B, JOY_BUTTON_RIGHT_STICK]:
 		reader.view.illustration.close_image()
 
 ## Consumes clicks that close background-only or enlarged-image mode.
@@ -52,23 +69,101 @@ func _key_input(event: InputEventKey) -> void:
 	var action: Variant = settings.shortcuts.find_key(code)
 	if action == null:
 		return
+	_perform_action(action, event.echo)
+
+## Scrolls reader text continuously with the right stick when a page overflows.
+func _poll_scroll(delta: float) -> void:
+	if not globals.reading or Helpers._dialog_open() or reader.background_only or reader.chapter_intro \
+			or reader.view.illustration.overlay or not is_instance_valid(reader.scroll):
+		return
+	var vertical := Reader.View.vertical_active()
+	var axis: JoyAxis = JOY_AXIS_RIGHT_X if vertical else JOY_AXIS_RIGHT_Y
+	var value := _strongest_axis(axis)
+	if absf(value) < SCROLL_DEADZONE:
+		return
+	var amount := roundi(value * SCROLL_SPEED * delta)
+	if vertical:
+		reader.scroll.scroll_horizontal += amount
+	else:
+		reader.scroll.scroll_vertical += amount
+
+## Returns the strongest position for one axis across connected controllers.
+func _strongest_axis(axis: JoyAxis) -> float:
+	var strongest := 0.0
+	for device in Input.get_connected_joypads():
+		var value := Input.get_joy_axis(device, axis)
+		if absf(value) > absf(strongest):
+			strongest = value
+	return strongest
+
+## Maps a controller button to a configurable reader shortcut or image interaction.
+func _pad_input(event: InputEventJoypadButton) -> void:
+	var action: Variant = settings.pad_shortcuts.find_key(event.button_index)
+	if action != null:
+		_perform_action(action)
+	elif event.button_index == JOY_BUTTON_RIGHT_STICK and _illustration_action():
+		reader.get_viewport().set_input_as_handled()
+
+## Converts left-stick and trigger edges into page turns without repeated input.
+func _axis_input(event: InputEventJoypadMotion) -> void:
+	if event.axis not in [JOY_AXIS_LEFT_X, JOY_AXIS_TRIGGER_LEFT, JOY_AXIS_TRIGGER_RIGHT]:
+		return
+	reader.get_viewport().set_input_as_handled()
+	if reader.view.illustration.overlay:
+		return
+	var direction := _axis_edge(event)
+	if direction == 0:
+		return
+	match event.axis:
+		JOY_AXIS_LEFT_X:
+			_perform_action("right" if direction > 0 else "left")
+		JOY_AXIS_TRIGGER_LEFT:
+			if direction > 0:
+				_perform_action("back")
+		JOY_AXIS_TRIGGER_RIGHT:
+			if direction > 0:
+				_perform_action("next")
+
+## Returns a new axis direction once, requiring release before another activation.
+func _axis_edge(event: InputEventJoypadMotion) -> int:
+	var key := "%d:%d" % [event.device, event.axis]
+	var previous: int = axis_directions.get(key, 0)
+	var direction := previous
+	if event.axis_value >= AXIS_ENTER:
+		direction = 1
+	elif event.axis_value <= -AXIS_ENTER:
+		direction = -1
+	elif absf(event.axis_value) <= AXIS_RELEASE:
+		direction = 0
+	axis_directions[key] = direction
+	return direction if direction != previous else 0
+
+## Executes a shortcut after consuming temporary modes and repeated input.
+func _perform_action(action: String, repeated := false) -> void:
 	# Consume shortcuts before focused buttons can also handle them.
 	reader.get_viewport().set_input_as_handled()
-	if _gate_action(event, action):
+	if repeated:
+		return
+	if reader.background_only:
+		reader.toggle_background()
+		return
+	if reader.chapter_intro and action != "library":
+		reader._finish_intro()
 		return
 	_shortcut(action)
 
-## Consumes key repeat and shortcuts used to leave temporary reader modes.
-func _gate_action(event: InputEventKey, action: Variant) -> bool:
-	if event.echo:
+## Reveals, enlarges, or closes the current illustration with the right stick.
+func _illustration_action() -> bool:
+	var illustration := reader.view.illustration
+	if not is_instance_valid(illustration):
+		return false
+	if illustration.overlay:
+		illustration.close_image()
 		return true
-	if reader.background_only:
-		reader.toggle_background()
-		return true
-	if reader.chapter_intro and action != "library":
-		reader._finish_intro()
-		return true
-	return false
+	if not illustration.visible or not is_instance_valid(illustration.image_button):
+		return false
+	illustration.image_button.pressed.emit()
+	return true
 
 ## Executes one configured navigation, playback, or menu action.
 func _shortcut(action: String) -> void:

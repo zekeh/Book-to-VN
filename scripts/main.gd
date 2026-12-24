@@ -18,6 +18,7 @@ static var instance: Main
 ## Creates the library, reader, theme, import pickers, and initial page.
 func _ready() -> void:
 	instance = self
+	_controller_ui_actions()
 	page = VBoxContainer.new()
 	library = Library.new()
 	reader = Reader.new()
@@ -41,6 +42,30 @@ func _ready() -> void:
 	if not OS.has_feature("pc") or not settings.home_dir.is_empty():
 		_auto_import_books()
 	library._library()
+
+## Uses the current submenu's return action for controller/keyboard cancel input.
+func _unhandled_input(event: InputEvent) -> void:
+	if not event.is_action_pressed("ui_cancel") or not page.has_meta("return_action"):
+		return
+	var action: Callable = page.get_meta("return_action")
+	if action.is_valid():
+		get_viewport().set_input_as_handled()
+		action.call()
+
+## Gives every connected controller standard menu accept and cancel buttons.
+static func _controller_ui_actions() -> void:
+	for action in ["ui_accept", "ui_select"]:
+		_add_controller_button(action, JOY_BUTTON_A)
+	_add_controller_button("ui_cancel", JOY_BUTTON_B)
+	_add_controller_button("ui_close_dialog", JOY_BUTTON_B)
+
+## Adds an all-devices controller button to a built-in UI action once.
+static func _add_controller_button(action: StringName, button: JoyButton) -> void:
+	var event := InputEventJoypadButton.new()
+	event.device = -1
+	event.button_index = button
+	if not InputMap.action_has_event(action, event):
+		InputMap.action_add_event(action, event)
 
 ## Imports new EPUB and SRT files from configured and portable books folders.
 static func _auto_import_books() -> void:

@@ -36,11 +36,13 @@ func _setup(options: Settings) -> void:
 	picker.title = "Choose BookToVN home folder"
 	picker.dir_selected.connect(func(dir: String): path.text = dir)
 	add_child(picker)
+	Helpers._focus_popup(picker)
 	Helpers._button(row, "Browse", picker.popup_centered_ratio)
 	Helpers._button(self, "Use this folder", func(): _choose(options), true)
 	error.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	error.add_theme_color_override("font_color", Color("ff9b8e"))
 	add_child(error)
+	path.grab_focus()
 
 ## Suggests BookToVN inside Documents, falling back to application data.
 static func _default_home() -> String:

@@ -24,6 +24,7 @@ static func _dialog_closed(notice: AcceptDialog) -> void:
 static func _message(text: String) -> void:
 	var notice := AcceptDialog.new()
 	notice.dialog_text = text
+	_focus_popup(notice)
 	(Engine.get_main_loop() as SceneTree).root.add_child.call_deferred(notice)
 	_dialogs += 1
 	notice.confirmed.connect(_dialog_closed.bind(notice))
@@ -98,9 +99,49 @@ static func _list(parent: Control) -> VBoxContainer:
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
 	parent.add_child(scroll)
 	var list := VBoxContainer.new()
 	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	list.add_theme_constant_override("separation", LIST_GAP)
 	scroll.add_child(list)
 	return list
+
+## Focuses a popup control after it appears, preferring a safe explicit target.
+static func _focus_popup(window: Window, preferred: Control = null) -> void:
+	window.visibility_changed.connect(func():
+		if not window.visible:
+			return
+		if preferred and preferred.visible:
+			preferred.grab_focus.call_deferred()
+		else:
+			(func(): _focus_first(window)).call_deferred()
+	)
+
+## Focuses the first enabled keyboard/controller-navigable control below a root.
+static func _focus_first(root: Node) -> bool:
+	var target := _first_focusable(root)
+	if not target:
+		return false
+	target.grab_focus()
+	return true
+
+## Finds focusable controls in display-order depth-first traversal.
+static func _first_focusable(node: Node) -> Control:
+	if node is Control and _focusable(node):
+		return node
+	for child in node.get_children():
+		var found := _first_focusable(child)
+		if found:
+			return found
+	return null
+
+## Reports whether directional controller navigation can use this control.
+static func _focusable(control: Control) -> bool:
+	if control.focus_mode != Control.FOCUS_ALL or not control.is_visible_in_tree():
+		return false
+	if control is BaseButton and control.disabled:
+		return false
+	if control is LineEdit and not control.editable:
+		return false
+	return true

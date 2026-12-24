@@ -27,17 +27,20 @@ func _init() -> void:
 	config_picker.add_filter("*.json", "Book configuration")
 	config_picker.file_selected.connect(_config_selected)
 	Main.instance.add_child(config_picker)
+	Helpers._focus_popup(config_picker)
 
 ## Connects book pickers and prepares the initial books-folder location.
 func setup_import(on_file: Callable, on_web_file: Callable) -> void:
 	Main.instance.add_child(confirm)
 	confirm.confirmed.connect(_remove_book)
+	Helpers._focus_popup(confirm, confirm.get_cancel_button())
 	picker.file_mode = FileDialog.FILE_MODE_OPEN_FILE
 	picker.access = FileDialog.ACCESS_FILESYSTEM
 	picker.use_native_dialog = true
 	picker.add_filter("*.epub,*.srt", "EPUB books and SRT subtitles")
 	picker.file_selected.connect(on_file)
 	Main.instance.add_child(picker)
+	Helpers._focus_popup(picker)
 	if not OS.has_feature("web"):
 		update_book_folder()
 	else:
@@ -59,11 +62,12 @@ func _library() -> void:
 	var header := Helpers._row(Main.page)
 	Helpers._label(header, "Library", Constants.TITLE_FONT_SIZE)
 	Helpers._button(header, "Settings", settings._settings.bind(_library))
-	Helpers._button(Main.page, "+ Import EPUB / SRT", _pick, true)
+	var import := Helpers._button(Main.page, "+ Import EPUB / SRT", _pick, true)
 	var list := Helpers._list(Main.page)
 	var books := Index._book_entries()
 	if books.order.is_empty():
 		Helpers._label(list, "Import an EPUB or SRT to begin reading.")
+		import.grab_focus()
 		return
 	var grid := GridContainer.new()
 	grid.columns = BOOK_COLUMNS
@@ -72,6 +76,7 @@ func _library() -> void:
 	list.add_child(grid)
 	for key in books.order:
 		_add_book_row(grid, books.entries[key])
+	Helpers._focus_first(list)
 
 ## Adds one aligned title, config, toggle, and delete row to the library grid.
 func _add_book_row(grid: GridContainer, entry: Dictionary) -> void:
@@ -132,6 +137,7 @@ func _config_menu(id: String, attached: bool) -> void:
 			dialog.queue_free()
 	)
 	Main.instance.add_child(dialog)
+	Helpers._focus_popup(dialog, dialog.get_cancel_button())
 	dialog.popup_centered()
 
 ## Handles the selected merge or remove action and refreshes the library.

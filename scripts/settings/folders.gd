@@ -30,6 +30,7 @@ func _setup(folder: String, options: Settings) -> void:
 	picker.use_native_dialog = true
 	picker.title = "Choose " + key + " folder"
 	add_child(picker)
+	Helpers._focus_popup(picker)
 	var browse := Helpers._button(row, "Browse", picker.popup_centered_ratio)
 	browse.add_theme_font_size_override("font_size", Constants.BUTTON_FONT_SIZE)
 	reset = Helpers._button(row, "Reset", _set_folder.bind("", options))

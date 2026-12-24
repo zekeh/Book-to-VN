@@ -17,11 +17,20 @@ const DEFAULT_KEYS := {
 	"replay": KEY_R, "chapters": KEY_C, "saves": KEY_S, "settings": KEY_O,
 	"library": KEY_ESCAPE,
 }
+const DEFAULT_PAD_BUTTONS := {
+	"left": JOY_BUTTON_DPAD_LEFT, "right": JOY_BUTTON_DPAD_RIGHT,
+	"next": JOY_BUTTON_A, "next_alt": JOY_BUTTON_DPAD_DOWN,
+	"back": JOY_BUTTON_B, "hide": JOY_BUTTON_X, "auto": JOY_BUTTON_Y,
+	"voice": JOY_BUTTON_RIGHT_SHOULDER, "replay": JOY_BUTTON_LEFT_SHOULDER,
+	"chapters": JOY_BUTTON_DPAD_UP, "saves": JOY_BUTTON_LEFT_STICK,
+	"settings": JOY_BUTTON_START, "library": JOY_BUTTON_BACK,
+}
 const TAP_MODES := ["Reading direction", "Back on left", "Back on right", "Always advance"]
 const FURIGANA_MODES := ["never", "always", "hover", "click"]
 enum TapMode { DIRECTION, LEFT, RIGHT, ADVANCE }
 
 var shortcuts := DEFAULT_KEYS.duplicate()
+var pad_shortcuts := DEFAULT_PAD_BUTTONS.duplicate()
 var tap_mode := TapMode.DIRECTION
 var backgrounds := PackedStringArray()
 var background_color := RenderingServer.get_default_clear_color()
@@ -154,10 +163,51 @@ func _restore_defaults() -> void:
 	_apply_window_size()
 	_save_preferences()
 
-## Restores the default keyboard shortcuts and tap behavior.
+## Restores the default keyboard shortcuts, controller buttons, and tap behavior.
 func reset_controls() -> void:
 	shortcuts = DEFAULT_KEYS.duplicate()
+	pad_shortcuts = DEFAULT_PAD_BUTTONS.duplicate()
 	tap_mode = TapMode.DIRECTION
+
+## Returns a concise, layout-independent name for one controller button.
+static func pad_button_name(button: int) -> String:
+	match button:
+		JOY_BUTTON_INVALID:
+			return "Unassigned"
+		JOY_BUTTON_A:
+			return "A / Cross"
+		JOY_BUTTON_B:
+			return "B / Circle"
+		JOY_BUTTON_X:
+			return "X / Square"
+		JOY_BUTTON_Y:
+			return "Y / Triangle"
+		JOY_BUTTON_BACK:
+			return "Back / Select"
+		JOY_BUTTON_GUIDE:
+			return "Guide"
+		JOY_BUTTON_START:
+			return "Start / Menu"
+		JOY_BUTTON_LEFT_STICK:
+			return "Left stick"
+		JOY_BUTTON_RIGHT_STICK:
+			return "Right stick"
+		JOY_BUTTON_LEFT_SHOULDER:
+			return "Left shoulder"
+		JOY_BUTTON_RIGHT_SHOULDER:
+			return "Right shoulder"
+		JOY_BUTTON_DPAD_UP:
+			return "D-pad up"
+		JOY_BUTTON_DPAD_DOWN:
+			return "D-pad down"
+		JOY_BUTTON_DPAD_LEFT:
+			return "D-pad left"
+		JOY_BUTTON_DPAD_RIGHT:
+			return "D-pad right"
+		JOY_BUTTON_TOUCHPAD:
+			return "Touchpad"
+		_:
+			return "Button %d" % button
 
 ## Returns voices exposed by the platform text-to-speech backend.
 static func speech_voices() -> Array:

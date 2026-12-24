@@ -182,12 +182,26 @@ static func load_controls(options: Settings) -> void:
 		keys[action] = code
 		used[code] = true
 	options.shortcuts = keys
+	var buttons := Settings.DEFAULT_PAD_BUTTONS.duplicate()
+	used.clear()
+	for action in buttons:
+		var button: Variant = options.preferences.get_value("controller", action, buttons[action])
+		if not button is int or button < JOY_BUTTON_INVALID or button >= JOY_BUTTON_MAX:
+			return
+		if button != JOY_BUTTON_INVALID:
+			if used.has(button):
+				return
+			used[button] = true
+		buttons[action] = button
+	options.pad_shortcuts = buttons
 
 ## Persists controls, window size, and current reader preferences.
 static func save(options: Settings) -> void:
 	options.preferences.set_value("controls", "tap_mode", options.tap_mode)
 	for action in options.shortcuts:
 		options.preferences.set_value("controls", action, options.shortcuts[action])
+	for action in options.pad_shortcuts:
+		options.preferences.set_value("controller", action, options.pad_shortcuts[action])
 	if Settings._can_resize_window():
 		options.preferences.set_value("display", "window_size", options.window_size)
 	var values := _reader_values(options)

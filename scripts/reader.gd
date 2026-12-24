@@ -32,6 +32,10 @@ func _init() -> void:
 	playback = Playback.new(self)
 	controls = ReaderInput.new(self)
 
+## Polls analog controls that need continuous movement rather than input events.
+func _process(delta: float) -> void:
+	controls._poll_scroll(delta)
+
 ## Routes keyboard and pointer input through the reader input controller.
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
@@ -217,6 +221,8 @@ func _resume_book(allow_intro := false) -> void:
 ## Leaves the current book page and frees every interface child.
 func _clear() -> void:
 	leave_page()
+	if Main.page.has_meta("return_action"):
+		Main.page.remove_meta("return_action")
 	for child in Main.page.get_children():
 		Main.page.remove_child(child)
 		child.queue_free()

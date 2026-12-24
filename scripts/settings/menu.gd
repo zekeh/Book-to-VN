@@ -28,6 +28,7 @@ var reset: Button
 ## Builds the settings surface, categories, reset confirmation, and initial tab.
 func build(owner_settings: Settings, return_to: Callable) -> void:
 	options = owner_settings
+	Main.page.set_meta("return_action", return_to)
 	if OS.has_feature("pc"):
 		categories.append("Folders")
 	size_flags_vertical = SIZE_EXPAND_FILL
@@ -52,6 +53,7 @@ func _build_header(stack: VBoxContainer, return_to: Callable) -> void:
 	confirm.dialog_text = "Reset all settings and controls?\nBooks and saves will stay unchanged."
 	confirm.ok_button_text = "Restore"
 	add_child(confirm)
+	Helpers._focus_popup(confirm, confirm.get_cancel_button())
 	confirm.confirmed.connect(func():
 		options._restore_defaults()
 		_select(compact_menu.selected)
@@ -121,3 +123,4 @@ func _select(index: int) -> void:
 			controls.build(options)
 		"Folders":
 			Folders.build(options, list)
+	Helpers._focus_first(list)
